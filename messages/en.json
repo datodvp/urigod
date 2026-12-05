@@ -1,0 +1,25 @@
+{
+  "common": {
+    "language": "Language",
+    "notFoundTitle": "Page not found",
+    "notFoundText": "This address doesn't exist or is temporarily unavailable."
+  },
+  "shop": {
+    "openInMaps": "Open in Maps",
+    "services": "Services",
+    "minutes": "{count} min",
+    "bookingSoon": "Online booking is coming soon."
+  },
+  "landing": {
+    "title": "Urigod",
+    "tagline": "Online booking for barbershops and beauty salons."
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "comingSoon": "The shop dashboard is on its way."
+  },
+  "admin": {
+    "title": "Admin",
+    "comingSoon": "The admin panel is on its way."
+  }
+}
