@@ -4,6 +4,7 @@ export * from "./types";
 export {
   DEFAULT_TIMEZONE,
   addDays,
+  bookingWindow,
   isLocalDate,
   isLocalTime,
   localDateOf,

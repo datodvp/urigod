@@ -46,3 +46,6 @@ next-env.d.ts
 # supabase local state
 supabase/.temp
 supabase/.branches
+
+# IDE
+.idea/

@@ -9,11 +9,11 @@ import {
   rankStaffForAny,
   timeToMinutes,
 } from "@/core/availability";
+import { ANY_STAFF } from "@/lib/booking-contract";
+import { dbBookingError } from "./booking-errors";
 import { adminDb } from "./db/admin";
 import { loadAvailabilityData } from "./availability";
 import { getActiveShopById } from "./shops";
-
-export const ANY_STAFF = "any";
 
 export const onlineBookingInput = z.object({
   shopId: z.uuid(),
@@ -45,22 +45,9 @@ export type BookingError =
   | "slot_unavailable"
   | "unknown_staff"
   | "unknown_service"
-  | "forbidden";
-
-const DB_ERRORS = new Set<string>([
-  "shop_unavailable",
-  "service_unavailable",
-  "staff_unavailable",
-  "service_not_offered",
-  "customer_required",
-  "too_soon",
-  "too_far",
-  "not_on_slot",
-  "outside_working_hours",
-  "staff_time_off",
-  "slot_taken",
-  "forbidden",
-]);
+  | "forbidden"
+  /** The customer already has the maximum of upcoming bookings in this shop. */
+  | "too_many_bookings";
 
 export interface CreatedBooking {
   id: string;
@@ -155,8 +142,9 @@ export async function createOnlineBooking(
       };
     }
 
-    if (error && DB_ERRORS.has(error.message)) {
-      lastError = error.message as BookingError;
+    const known = error ? dbBookingError(error) : null;
+    if (known) {
+      lastError = known;
       if (lastError === "slot_taken" && input.staffId === ANY_STAFF) continue;
       return { ok: false, error: lastError };
     }

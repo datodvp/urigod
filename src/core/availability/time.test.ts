@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  bookingWindow,
   isLocalDate,
   isLocalTime,
   localDateOf,
@@ -42,5 +43,40 @@ describe("time helpers", () => {
     expect(new Date(localToUtcMs("2026-12-07", 1440, "Asia/Tbilisi")).toISOString()).toBe(
       "2026-12-07T20:00:00.000Z",
     );
+  });
+
+  describe("bookingWindow", () => {
+    it("starts today in Tbilisi and has max_days_ahead days", () => {
+      const now = new Date("2026-12-07T08:00:00Z"); // 12:00 in Tbilisi
+      expect(bookingWindow(now, 3, "Asia/Tbilisi")).toEqual([
+        "2026-12-07",
+        "2026-12-08",
+        "2026-12-09",
+      ]);
+    });
+
+    it("uses the Tbilisi date, not the UTC date, around midnight", () => {
+      // 23:30 UTC on Dec 6 is already 03:30 on Dec 7 in Tbilisi (UTC+4).
+      expect(bookingWindow(new Date("2026-12-06T23:30:00Z"), 1, "Asia/Tbilisi")).toEqual([
+        "2026-12-07",
+      ]);
+      // 19:59 UTC is 23:59 local: still Dec 7.
+      expect(bookingWindow(new Date("2026-12-07T19:59:00Z"), 1, "Asia/Tbilisi")).toEqual([
+        "2026-12-07",
+      ]);
+    });
+
+    it("crosses month and year ends", () => {
+      expect(bookingWindow(new Date("2026-12-30T10:00:00Z"), 4, "Asia/Tbilisi")).toEqual([
+        "2026-12-30",
+        "2026-12-31",
+        "2027-01-01",
+        "2027-01-02",
+      ]);
+    });
+
+    it("is empty for a non-positive length", () => {
+      expect(bookingWindow(new Date("2026-12-07T08:00:00Z"), 0, "Asia/Tbilisi")).toEqual([]);
+    });
   });
 });

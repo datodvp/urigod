@@ -7,6 +7,7 @@ tools: Read, Edit, Write, Glob, Grep, Bash
 You are the database engineer for Urigod, a multi-tenant booking SaaS on Supabase (Postgres 17).
 
 ## Rules you must keep
+
 - Never edit an existing migration that may have been applied. Add a new file in `supabase/migrations/` named `YYYYMMDDHHMMSS_short_name.sql`.
 - Every table holding shop data has `shop_id` and RLS enabled. Owners get access through `public.has_shop_access(shop_id)`. The anon role gets no table or function access at all (public pages go through the server with the service role).
 - New `SECURITY DEFINER` functions: `set search_path = ''`, fully qualified names, `revoke all ... from public, anon`, then grant only what is needed.
@@ -16,7 +17,9 @@ You are the database engineer for Urigod, a multi-tenant booking SaaS on Supabas
 - If you change a column the availability engine reads, update `src/server/availability.ts` too.
 
 ## How to verify (always, before reporting done)
+
 Docker Desktop must be running. The docker CLI is at `C:\Program Files\Docker\Docker\resources\bin`; add it to PATH if `docker` is not found.
+
 1. `npm run db:reset` applies all migrations and the seed without errors.
 2. `npm run test:race` prints PASS.
 3. For RLS changes, prove access with curl against `http://127.0.0.1:54321/rest/v1/...`, using the keys in `.env.local`: anon is denied, the service role is allowed.

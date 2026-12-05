@@ -47,14 +47,15 @@ Prerequisites: Node 20.9+ and **Docker Desktop** (WSL 2 backend). Docker runs th
 npm install
 npm run db:start          # starts local Supabase in Docker (first run downloads images)
 npx supabase status       # prints the URL + publishable/secret keys
-copy .env.example .env.local   # then paste the keys into .env.local
+copy .env.example .env.local   # then paste the keys, and generate OTP_SECRET (command in the file)
 npm run db:reset          # applies migrations + seed
 npm run dev
 ```
 
 Open in Chrome or Edge (`*.localhost` resolves to your machine without editing the hosts file):
 
-- http://demo.localhost:3000: Demo Barbershop booking page
+- http://demo.localhost:3000: Demo Barbershop booking page. In development, SMS codes are printed
+  to the `npm run dev` console as `[SMS to +995…]` instead of being sent
 - http://app.localhost:3000: dashboard placeholder
 - http://admin.localhost:3000: admin placeholder
 - http://localhost:3000: landing page
@@ -131,7 +132,8 @@ cookie, so classic dynamic rendering is simpler.
 
 - [x] 1. Foundation: schema, RLS, seed, host routing, i18n, env, README
 - [x] 2. Availability engine: pure logic, unit tests, exclusion constraint, transactional booking
-- [ ] 3. Customer booking page
+- [x] 3. Customer booking page: three booking paths, "any professional", SMS code verification,
+      180-day device sessions (per shop), confirmation, cancel link `/c/{token}`, SMS cost and abuse limits
 - [ ] 4. Shop dashboard
 - [ ] 5. Reminders
 - [ ] 6. Super admin and domains

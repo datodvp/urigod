@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyHost } from "./hosts";
+import { classifyHost, routeHostMatches } from "./hosts";
 
 describe("classifyHost", () => {
   const root = "urigod.ge";
@@ -33,5 +33,25 @@ describe("classifyHost", () => {
       kind: "site",
       lookup: { slug: "demo" },
     });
+  });
+});
+
+describe("routeHostMatches", () => {
+  it("accepts the host the proxy put in the path (with port, encoded)", () => {
+    expect(routeHostMatches("demo.localhost%3A3000", "demo.localhost:3000")).toBe(true);
+    expect(routeHostMatches("demo.localhost:3000", "demo.localhost:3000")).toBe(true);
+    expect(routeHostMatches("madmen.urigod.ge", "MadMen.Urigod.GE.")).toBe(true);
+  });
+
+  it("rejects a different host than the one the request came in on", () => {
+    expect(routeHostMatches("demo.localhost", "localhost:3000")).toBe(false);
+    expect(routeHostMatches("other.urigod.ge", "madmen.urigod.ge")).toBe(false);
+    expect(routeHostMatches("www.madmen.ge", "madmen.ge")).toBe(false);
+  });
+
+  it("rejects missing or malformed values", () => {
+    expect(routeHostMatches("demo.localhost", null)).toBe(false);
+    expect(routeHostMatches("", "")).toBe(false);
+    expect(routeHostMatches("%E0%A4%A", "demo.localhost")).toBe(false);
   });
 });

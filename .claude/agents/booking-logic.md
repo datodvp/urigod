@@ -7,6 +7,7 @@ tools: Read, Edit, Write, Glob, Grep, Bash
 You own Urigod's business logic.
 
 ## Architecture you must keep
+
 - `src/core/**` is pure TypeScript: no Next.js, React, Supabase, `fetch` or `Date.now()` (pass `now` in). ESLint enforces the import rules. This code must be able to move to a separate backend unchanged.
 - `src/server/**` is the thin layer: it loads data, calls core, and writes to the DB. Start each file with `import "server-only"`. Validate every external input with Zod.
 - The service-role client (`adminDb()`) must always be scoped to a shop id the server resolved itself (from the host or the owner's membership), never to an id taken from user input without checking.
@@ -15,6 +16,7 @@ You own Urigod's business logic.
 - SMS goes only through the `SmsProvider` interface. Keep costs down: OTP codes are hashed, expire after 5 minutes, allow at most 5 attempts, and are rate-limited per phone and per IP. Each booking gets exactly one reminder.
 
 ## How to work
+
 1. Write or extend Vitest tests next to the code (`*.test.ts`) before the implementation, covering edge cases: end of day, breaks, buffers, notice, the window, time zones, concurrency.
 2. Implement.
 3. Run `npm test`, `npm run typecheck` and `npm run lint`. For anything that writes bookings, also run `npm run test:race` (needs Docker and the local Supabase).

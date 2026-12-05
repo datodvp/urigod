@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import {
+  bookingCreateRules,
+  isGlobalSmsRule,
+  otpSendRules,
+  otpVerifyRules,
+  type RateLimitRule,
+} from "./rate-limit-rules";
+
+const SHOP = "11111111-1111-4111-8111-111111111111";
+const PHONE = "+995555123456";
+
+const summary = (rules: RateLimitRule[]) => rules.map((r) => `${r.key} ${r.max}/${r.windowSec}s`);
+
+describe("otpSendRules", () => {
+  it("checks the cheap shared buckets before the victim's phone quota", () => {
+    expect(summary(otpSendRules({ shopId: SHOP, ipKey: "ip:203.0.113.7", phone: PHONE }))).toEqual([
+      "sms:global:1h 300/3600s",
+      "sms:global:1d 2000/86400s",
+      `sms:shop:${SHOP} 60/3600s`,
+      "otp:send:1h:ip:203.0.113.7 20/3600s",
+      `otp:send:60s:phone:${PHONE} 1/60s`,
+      `otp:send:1h:phone:${PHONE} 5/3600s`,
+      `otp:send:1d:phone:${PHONE} 10/86400s`,
+    ]);
+  });
+
+  it("applies the IP rule to the shared unknown bucket too", () => {
+    const rules = otpSendRules({ shopId: SHOP, ipKey: "ip:unknown", phone: PHONE });
+    expect(rules.find((r) => r.key.includes("ip:"))).toEqual({
+      key: "otp:send:1h:ip:unknown",
+      windowSec: 3600,
+      max: 20,
+    });
+  });
+
+  it("uses distinct keys per window (rate_limits is keyed by key + window start)", () => {
+    const keys = otpSendRules({ shopId: SHOP, ipKey: "ip:unknown", phone: PHONE }).map(
+      (r) => r.key,
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("otpVerifyRules", () => {
+  it("limits per IP bucket, then per phone regardless of IP", () => {
+    expect(summary(otpVerifyRules({ ipKey: "ip:2001:db8:1:2::/64", phone: PHONE }))).toEqual([
+      "otp:verify:1h:ip:2001:db8:1:2::/64 30/3600s",
+      `otp:verify:1d:phone:${PHONE} 15/86400s`,
+    ]);
+    expect(otpVerifyRules({ ipKey: "ip:unknown", phone: PHONE })[0].key).toBe(
+      "otp:verify:1h:ip:unknown",
+    );
+  });
+});
+
+describe("bookingCreateRules", () => {
+  it("allows 10 booking attempts per customer per hour", () => {
+    expect(bookingCreateRules("c-1")).toEqual([
+      { key: "booking:create:customer:c-1", windowSec: 3600, max: 10 },
+    ]);
+  });
+});
+
+describe("isGlobalSmsRule", () => {
+  it("flags only the platform-wide SMS caps", () => {
+    const [hour, day, shop, ip, phone] = otpSendRules({
+      shopId: SHOP,
+      ipKey: "ip:unknown",
+      phone: PHONE,
+    });
+    expect(isGlobalSmsRule(hour)).toBe(true);
+    expect(isGlobalSmsRule(day)).toBe(true);
+    expect(isGlobalSmsRule(shop)).toBe(false);
+    expect(isGlobalSmsRule(ip)).toBe(false);
+    expect(isGlobalSmsRule(phone)).toBe(false);
+  });
+});

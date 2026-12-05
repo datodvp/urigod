@@ -1,17 +1,15 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { LocaleSwitcher } from "@/components/LocaleSwitcher";
-import { resolveShopByHost } from "@/server/shops";
+import { shopForPage } from "@/server/request";
 
 export async function generateMetadata({ params }: LayoutProps<"/s/[host]">): Promise<Metadata> {
-  const shop = await resolveShopByHost(decodeURIComponent((await params).host));
-  return shop ? { title: shop.name } : {};
+  const shop = await shopForPage((await params).host);
+  return { title: shop.name };
 }
 
 export default async function ShopLayout({ children, params }: LayoutProps<"/s/[host]">) {
-  const shop = await resolveShopByHost(decodeURIComponent((await params).host));
-  if (!shop) notFound();
+  const shop = await shopForPage((await params).host);
   const t = await getTranslations("shop");
 
   return (

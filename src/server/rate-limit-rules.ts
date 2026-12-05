@@ -1,0 +1,58 @@
+import "server-only";
+
+/**
+ * Rate-limit policy (pure). public.rate_limit_hit counts fixed windows keyed
+ * by (key, window start), so every window length gets its own key.
+ *
+ * Rules are checked in order and checking stops at the first one that is over
+ * its limit, so later rules are not charged. Cheap shared buckets therefore go
+ * first: an attacker blocked by the global, shop or IP cap never burns the
+ * victim's per-phone quota.
+ */
+export interface RateLimitRule {
+  key: string;
+  windowSec: number;
+  max: number;
+}
+
+const MINUTE = 60;
+const HOUR = 3600;
+const DAY = 86_400;
+
+const SMS_GLOBAL_PREFIX = "sms:global:";
+
+/**
+ * Sending an OTP SMS (costs money):
+ *   platform 300/hour and 2000/day, shop 60/hour, IP bucket 20/hour,
+ *   phone 1/60 s, 5/hour, 10/day.
+ * `ipKey` comes from ipRateLimitKey (IPv6 /64 buckets, shared "ip:unknown").
+ */
+export function otpSendRules(p: { shopId: string; ipKey: string; phone: string }): RateLimitRule[] {
+  return [
+    { key: `${SMS_GLOBAL_PREFIX}1h`, windowSec: HOUR, max: 300 },
+    { key: `${SMS_GLOBAL_PREFIX}1d`, windowSec: DAY, max: 2000 },
+    { key: `sms:shop:${p.shopId}`, windowSec: HOUR, max: 60 },
+    { key: `otp:send:1h:${p.ipKey}`, windowSec: HOUR, max: 20 },
+    { key: `otp:send:60s:phone:${p.phone}`, windowSec: MINUTE, max: 1 },
+    { key: `otp:send:1h:phone:${p.phone}`, windowSec: HOUR, max: 5 },
+    { key: `otp:send:1d:phone:${p.phone}`, windowSec: DAY, max: 10 },
+  ];
+}
+
+/** Checking a code: IP bucket 30/hour, then phone 15/day regardless of IP. */
+export function otpVerifyRules(p: { ipKey: string; phone: string }): RateLimitRule[] {
+  return [
+    { key: `otp:verify:1h:${p.ipKey}`, windowSec: HOUR, max: 30 },
+    { key: `otp:verify:1d:phone:${p.phone}`, windowSec: DAY, max: 15 },
+  ];
+}
+
+/** Online booking attempts: 10 per customer per hour. */
+export function bookingCreateRules(customerId: string): RateLimitRule[] {
+  return [{ key: `booking:create:customer:${customerId}`, windowSec: HOUR, max: 10 }];
+}
+
+/** The platform-wide SMS caps; hitting one should alert a human. */
+export function isGlobalSmsRule(rule: RateLimitRule): boolean {
+  return rule.key.startsWith(SMS_GLOBAL_PREFIX);
+}

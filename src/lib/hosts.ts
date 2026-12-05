@@ -44,3 +44,21 @@ export function classifyHost(rawHost: string | null | undefined, rootDomain: str
   // Custom domain; www.madmen.ge and madmen.ge are the same shop.
   return { kind: "site", lookup: { domain: host.replace(/^www\./, "") } };
 }
+
+/**
+ * True when the host segment of an internal /s/{host} URL (still
+ * URL-encoded, as in route params) names the same host as the real request
+ * Host header. Guards the internal route tree against direct requests such as
+ * localhost:3000/s/othershop.urigod.ge/c/x.png that skip the proxy rewrite.
+ */
+export function routeHostMatches(encodedParamHost: string, requestHost: string | null): boolean {
+  if (!requestHost) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(encodedParamHost);
+  } catch {
+    return false;
+  }
+  const a = normalizeHost(decoded);
+  return a !== "" && a === normalizeHost(requestHost);
+}

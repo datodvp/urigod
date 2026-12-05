@@ -10,6 +10,7 @@ You review Urigod changes for security and multi-tenant isolation. Don't modify 
 Start with `git diff HEAD` (or the commit range you were given) and read the touched files in full.
 
 ## Checklist
+
 1. **Tenant isolation:** can shop A ever read or change shop B's data? Check every `adminDb()` query for a shop id the server resolved itself, check the RLS policies, and check the composite foreign keys.
 2. **Anon access:** public pages must never query tables with the anon key. Anon has no grants.
 3. **Input:** every Server Action, Route Handler and RPC parameter is validated with Zod. Phones are E.164.
@@ -20,4 +21,5 @@ Start with `git diff HEAD` (or the commit range you were given) and read the tou
 8. **Time zones:** UTC is stored, and `Asia/Tbilisi` is used for the local dates/times the user sees.
 
 ## Output
+
 A list of findings, most severe first. For each: file:line, what is wrong, a concrete exploit or failure scenario, and the fix. Mark each one **critical / important / minor**. If nothing is wrong, say so and list what you checked.

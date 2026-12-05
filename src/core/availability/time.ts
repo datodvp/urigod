@@ -71,3 +71,11 @@ export function localToUtcMs(date: LocalDate, minutes: number, tz: string): numb
   const [y, m, d] = parseDate(date);
   return new TZDate(y, m - 1, d, Math.floor(minutes / 60), minutes % 60, tz).getTime();
 }
+
+/** Bookable local days: today (in `tz`) through today + days - 1. */
+export function bookingWindow(now: Date | number, days: number, tz: string): LocalDate[] {
+  const today = localDateOf(now, tz);
+  const window: LocalDate[] = [];
+  for (let i = 0; i < days; i++) window.push(addDays(today, i));
+  return window;
+}

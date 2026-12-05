@@ -1,7 +1,7 @@
 import {
   DEFAULT_TIMEZONE,
   MINUTE_MS,
-  addDays,
+  bookingWindow,
   isLocalDate,
   isLocalTime,
   localDateOf,
@@ -48,9 +48,7 @@ interface Context {
 }
 
 function createContext(data: AvailabilityData, now: Date, tz: string): Context {
-  const today = localDateOf(now, tz);
-  const window: LocalDate[] = [];
-  for (let i = 0; i < data.settings.maxDaysAhead; i++) window.push(addDays(today, i));
+  const window = bookingWindow(now, data.settings.maxDaysAhead, tz);
 
   const staff = [...data.staff].sort(bySortOrder);
   const services = [...data.services].sort(bySortOrder);
