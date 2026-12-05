@@ -10,6 +10,9 @@ One Next.js app and one Supabase database serve every shop. Each shop has its ow
 | `admin.urigod.ge`                      | Super admin (Milestone 6)          |
 | `urigod.ge`                            | Placeholder landing page           |
 
+**Documentation:** start at [docs/README.md](docs/README.md) (architecture, data model, availability
+engine, features, security, decisions, roadmap). AI sessions also read [CLAUDE.md](CLAUDE.md).
+
 ## Stack
 
 Next.js 16 (App Router, TypeScript strict, Tailwind) · Supabase (Postgres, Auth, RLS, Storage, pg_cron)

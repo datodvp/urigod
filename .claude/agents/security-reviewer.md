@@ -23,3 +23,7 @@ Start with `git diff HEAD` (or the commit range you were given) and read the tou
 ## Output
 
 A list of findings, most severe first. For each: file:line, what is wrong, a concrete exploit or failure scenario, and the fix. Mark each one **critical / important / minor**. If nothing is wrong, say so and list what you checked.
+
+## Documentation
+
+Read `docs/security.md` first: it lists the access model, rate limits, past findings and open items. Check that the change updated the docs (`docs/security.md`, `docs/data-model.md`, the feature doc). Missing or outdated docs are a finding. In your output, list what `docs/security.md` should add or change.

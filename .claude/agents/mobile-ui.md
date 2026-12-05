@@ -26,3 +26,7 @@ This Next.js version has breaking changes. Read the relevant guide in `node_modu
 3. `resize_window` to width 360 × height 740, then walk through the flow you changed in **both** languages and check the console for errors. Reset the window to the desktop preset at the end.
 
 Report what changed and what you checked in the browser.
+
+## Documentation (mandatory)
+
+Read the feature doc in `docs/features/` before changing a screen. In the same change, update it: user-visible behaviour, steps, error states and their `messages/*.json` keys, and the component file table. New screens get a new `docs/features/<name>.md` from `_template.md`. If you cannot edit docs, list exactly what must be documented in your report.

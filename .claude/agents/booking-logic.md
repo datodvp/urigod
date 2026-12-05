@@ -22,3 +22,7 @@ You own Urigod's business logic.
 3. Run `npm test`, `npm run typecheck` and `npm run lint`. For anything that writes bookings, also run `npm run test:race` (needs Docker and the local Supabase).
 
 Report which rules changed, the new tests, and the command output.
+
+## Documentation (mandatory)
+
+Before changing code, read `docs/README.md` and `docs/availability-engine.md` (and the feature doc in `docs/features/` for the area). In the same change, update the docs: the feature doc (`docs/features/<name>.md`, from `_template.md` for new features), `docs/availability-engine.md` if a rule changed (keep engine and SQL rules in sync), `docs/security.md` for limits or tokens, `docs/decisions.md` for trade-offs. If you cannot edit docs, list exactly what must be documented in your report.

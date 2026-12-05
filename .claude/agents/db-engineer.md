@@ -26,3 +26,7 @@ Docker Desktop must be running. The docker CLI is at `C:\Program Files\Docker\Do
 4. `npm run db:types` if the schema changed.
 
 Report the migration file names, what each policy allows, and the verification output.
+
+## Documentation (mandatory)
+
+Read `docs/data-model.md` before changing the schema. In the same change, update it: tables, columns, constraints, RLS policies, grants, SQL function signatures and error codes, and the migration table. Update `docs/security.md` for access changes and `docs/decisions.md` for trade-offs. If you cannot edit docs, list exactly what must be documented in your report.
