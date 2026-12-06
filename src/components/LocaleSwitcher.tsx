@@ -8,7 +8,8 @@ import { locales } from "@/i18n/config";
 
 const LABELS: Record<(typeof locales)[number], string> = { ka: "ქარ", en: "ENG" };
 
-export function LocaleSwitcher() {
+/** `size="lg"` gives 44px tap targets (dashboard). */
+export function LocaleSwitcher({ size = "sm" }: { size?: "sm" | "lg" }) {
   const current = useLocale();
   const t = useTranslations("common");
   const router = useRouter();
@@ -28,7 +29,9 @@ export function LocaleSwitcher() {
               router.refresh();
             })
           }
-          className="rounded px-2 py-1 font-medium text-neutral-600 disabled:cursor-default aria-pressed:bg-neutral-900 aria-pressed:text-white"
+          className={`rounded font-medium text-neutral-600 disabled:cursor-default aria-pressed:bg-neutral-900 aria-pressed:text-white ${
+            size === "lg" ? "min-h-11 min-w-11 px-2 text-sm" : "px-2 py-1"
+          }`}
         >
           {LABELS[locale]}
         </button>

@@ -103,12 +103,11 @@ shop.id)`:
 for UX: it lists options and gives friendly early errors. If you change a rule, change both, plus
 the tests in `engine.test.ts`.
 
-**Known mismatch:** the engine merges _touching_ working ranges, so a 45-minute service may span
-11:30–12:15 when one range ends at 12:00 and the next starts at 12:00. SQL requires the booking
-to fit inside **one** `working_hours` row, so such a booking is rejected with
-`outside_working_hours` (the UI shows a generic "slot unavailable" error). Seed data has no
-touching ranges (გიორგი has a real gap 14–15). Fix it in a future migration, or forbid touching
-ranges in the dashboard (Milestone 4). It's tracked in roadmap.md.
+**Touching ranges:** the engine merges overlapping or touching working ranges, while SQL requires a
+booking to fit inside **one** `working_hours` row. Since migration `20261207000001_dashboard.sql`
+the exclusion constraint `working_hours_no_overlap` makes overlapping or touching ranges of one
+staff member on one weekday impossible, so both sides agree (decision D-20). The merge in the
+engine stays as a harmless safety net.
 
 ## Tests
 

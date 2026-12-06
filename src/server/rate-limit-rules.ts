@@ -47,9 +47,31 @@ export function otpVerifyRules(p: { ipKey: string; phone: string }): RateLimitRu
   ];
 }
 
+/**
+ * Manual bookings by a shop owner: 200 per shop per day. Bounds the SMS cost
+ * of reminders (one per booking) if an owner account is abused.
+ */
+export function manualBookingRules(shopId: string): RateLimitRule[] {
+  return [{ key: `booking:manual:1d:shop:${shopId}`, windowSec: DAY, max: 200 }];
+}
+
 /** Online booking attempts: 10 per customer per hour. */
 export function bookingCreateRules(customerId: string): RateLimitRule[] {
   return [{ key: `booking:create:customer:${customerId}`, windowSec: HOUR, max: 10 }];
+}
+
+/**
+ * Shop owner password sign-in (dashboard): IP bucket 10 per 15 minutes, then
+ * the email 10 per hour regardless of IP (slows password guessing against one
+ * account from many IPs). The IP rule goes first so an attacker blocked by it
+ * does not lock the real owner out via the email bucket. Every attempt counts,
+ * successful or not.
+ */
+export function ownerSignInRules(p: { ipKey: string; email: string }): RateLimitRule[] {
+  return [
+    { key: `login:15m:${p.ipKey}`, windowSec: 15 * MINUTE, max: 10 },
+    { key: `login:1h:email:${p.email.trim().toLowerCase()}`, windowSec: HOUR, max: 10 },
+  ];
 }
 
 /** The platform-wide SMS caps; hitting one should alert a human. */

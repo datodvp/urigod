@@ -115,3 +115,68 @@ every decision with trade-offs or any deviation from the brief. If a decision is
 
 - **Why:** Checking stops at the first blocked rule, so an attacker hitting the global, shop or IP
   caps can't exhaust a victim's per-phone quota.
+
+### D-18 Owner login with email + password, not magic link (M4)
+
+- **Context:** The brief allows "password or magic link".
+- **Decision:** Email + password through Supabase Auth. Signup stays disabled. Owners are created by
+  the super admin (Milestone 6); locally the seed creates `owner@demo.test`.
+- **Why:** Magic links and password resets need reliable email delivery. Supabase's built-in
+  mailer is only for testing, so production needs an SMTP service, which is a new external
+  service the user must choose. Passwords work without one.
+- **Consequence:** There's no "forgot password" yet. Add it together with the owner invite email
+  (Milestone 6) once an email provider is chosen.
+
+### D-19 Images resized in the browser, uploaded through the server (M4)
+
+- **Decision:** The dashboard resizes logos and staff photos to max 256×256 WebP with a canvas
+  before upload. The server checks type, size and WebP header and stores the file in the public
+  Storage bucket `media` with the service role.
+- **Why:** The brief asks for 256px WebP without paid image optimization. Browser resizing needs no
+  dependency (no `sharp`). Uploading via the server means no Storage write policies for clients.
+
+### D-20 Working ranges of one staff member may not overlap or touch (M4)
+
+- **Decision:** DB exclusion constraint `working_hours_no_overlap` (inclusive ranges, per staff and
+  weekday). The dashboard asks for 10–20 instead of 10–14 + 14–20.
+- **Why:** It removes the mismatch where the engine merged touching ranges but `create_booking()`
+  required a booking to fit inside one row (see availability-engine.md).
+
+### D-21 Dashboard weeks start on Monday (M4)
+
+- **Why:** Georgian calendar convention. Weekday numbers in data stay 0 = Sunday.
+
+### D-22 Owner session refreshed in the proxy, verified in pages and actions (M4)
+
+- **Decision:** `src/proxy.ts` refreshes the Supabase session (`auth.getClaims()`) on the app and
+  admin hosts only, and only when an auth cookie exists. Authorization happens in
+  `getOwner()` / `requireOwner()` (verified JWT + `shop_members`), never in the proxy.
+- **Why:** Server Components can't write cookies, so an expired access token must be refreshed
+  before rendering. Keeping it off shop hosts keeps the public booking site free of auth and DB
+  calls in the proxy. Next's docs warn against using the proxy as the auth layer.
+- **Trade-off:** one extra Auth round trip on app-host requests whose access token has expired
+  (about once an hour per owner).
+
+### D-23 Manual bookings skip the engine pre-check (M4)
+
+- **Decision:** `createManualBooking` calls `create_booking(..., p_source => 'manual')` directly,
+  without `checkSlot` first.
+- **Why:** The engine encodes the online rules (working hours, notice, grid, buffer), none of which
+  apply to manual bookings. The only rule left, "no overlap", is checked in SQL under the per-staff
+  lock and by `bookings_no_overlap`, so a TS pre-check would add a query without adding safety.
+
+### D-24 Database CHECKs bind owners, not just TypeScript (M4 security review)
+
+- **Context:** An owner's Supabase session cookie isn't httpOnly, and the publishable key is
+  public, so an owner can call PostgREST and RPCs directly and skip every TypeScript check.
+- **Decision:** Rules that protect other shops or SMS cost live in the database
+  (`20261207000002_dashboard_hardening.sql`):
+  - owner calls to `create_booking` can't pass a customer id;
+  - manual bookings must start within −1 day … +366 days;
+  - booking and customer phones must be Georgian mobiles (`+9955XXXXXXXX`);
+  - logo and photo URLs must point into this shop's folder in the `media` bucket.
+- **Trade-off:** The image URL CHECK doesn't pin the host, because the database doesn't know the
+  project URL. A same-path URL on another host would pass. The risk is low: it's an `<img>` on
+  the owner's own page.
+- **Trade-off:** The manual-booking window also applies to service-role callers (simpler, no
+  known need for more).

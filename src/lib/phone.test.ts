@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatGeorgianMobile, maskPhone, maskPhonesIn, normalizeGeorgianMobile } from "./phone";
+import {
+  formatGeorgianMobile,
+  maskPhone,
+  maskPhonesIn,
+  normalizeGeorgianMobile,
+  normalizeGeorgianPhone,
+} from "./phone";
 
 describe("normalizeGeorgianMobile", () => {
   it.each([
@@ -78,5 +84,30 @@ describe("maskPhonesIn", () => {
       "id 550e8400-e29b-41d4-a716-446655440000",
     );
     expect(maskPhonesIn("code 23505 at 12:30, 2026-12-06")).toBe("code 23505 at 12:30, 2026-12-06");
+  });
+});
+
+describe("normalizeGeorgianPhone (mobile or landline)", () => {
+  it.each([
+    ["555 12 34 56", "+995555123456"],
+    ["322 12 34 56", "+995322123456"], // Tbilisi
+    ["032 2 12 34 56", "+995322123456"], // old trunk zero
+    ["+995 32 2 12 34 56", "+995322123456"],
+    ["00995 422 27 00 00", "+995422270000"], // Batumi
+    ["706 00 11 22", "+995706001122"],
+  ])("accepts %j", (input, expected) => {
+    expect(normalizeGeorgianPhone(input)).toBe(expected);
+  });
+
+  it.each([
+    "",
+    "12345",
+    "122123456",
+    "022123456",
+    "3221234567",
+    "+1 555 123 4567",
+    "+995 0322 123 456",
+  ])("rejects %j", (input) => {
+    expect(normalizeGeorgianPhone(input)).toBeNull();
   });
 });

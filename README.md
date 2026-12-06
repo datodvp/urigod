@@ -59,7 +59,7 @@ Open in Chrome or Edge (`*.localhost` resolves to your machine without editing t
 
 - http://demo.localhost:3000: Demo Barbershop booking page. In development, SMS codes are printed
   to the `npm run dev` console as `[SMS to +995…]` instead of being sent
-- http://app.localhost:3000: dashboard placeholder
+- http://app.localhost:3000: shop owner dashboard (local login `owner@demo.test` / `demo-owner-pass`, seed data only)
 - http://admin.localhost:3000: admin placeholder
 - http://localhost:3000: landing page
 - http://nope.localhost:3000: unknown shop (404)
@@ -137,7 +137,8 @@ cookie, so classic dynamic rendering is simpler.
 - [x] 2. Availability engine: pure logic, unit tests, exclusion constraint, transactional booking
 - [x] 3. Customer booking page: three booking paths, "any professional", SMS code verification,
       180-day device sessions (per shop), confirmation, cancel link `/c/{token}`, SMS cost and abuse limits
-- [ ] 4. Shop dashboard
+- [x] 4. Shop dashboard: owner login, day/week calendar per staff, manual bookings, booking
+      actions, services, staff, working hours, time off, settings with logo upload
 - [ ] 5. Reminders
 - [ ] 6. Super admin and domains
 - [ ] 7. Pilot polish

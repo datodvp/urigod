@@ -12,6 +12,7 @@ and how. Keep it current: see the documentation rule in `/CLAUDE.md`.
 | [decisions.md](decisions.md)                                 | want to know why something is the way it is (decision log)                              |
 | [roadmap.md](roadmap.md)                                     | want milestone status, open items and what comes next                                   |
 | [features/customer-booking.md](features/customer-booking.md) | work on the customer booking site (Milestone 3)                                         |
+| [features/shop-dashboard.md](features/shop-dashboard.md)     | work on the shop owner dashboard (Milestone 4)                                          |
 | [features/_template.md](features/_template.md)               | document a new feature (copy it)                                                        |
 
 The original product brief is summarized in `roadmap.md` (milestones) and `/CLAUDE.md` (hard

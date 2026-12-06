@@ -577,6 +577,11 @@ export type Database = {
         Args: { p_key: string; p_max: number; p_window_seconds: number };
         Returns: boolean;
       };
+      set_staff_services: {
+        Args: { p_service_ids: string[]; p_staff_id: string };
+        Returns: undefined;
+      };
+      set_working_hours: { Args: { p_ranges: Json; p_staff_id: string }; Returns: undefined };
       shop_settings_valid: { Args: { s: Json }; Returns: boolean };
     };
     Enums: {

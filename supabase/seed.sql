@@ -96,4 +96,96 @@ from demo_day dd, (values
 ) as b(staff_id, service_id, customer_id, customer_name, customer_phone, local_time, source)
 join public.services s on s.id = b.service_id;
 
+-- "Past day" = the most recent Tue-Fri before today (everyone works), for
+-- finished bookings (done / no_show).
+create temporary table past_day as
+select d::date as day
+from generate_series((now() at time zone 'Asia/Tbilisi')::date - 7,
+                     (now() at time zone 'Asia/Tbilisi')::date - 1, interval '1 day') d
+where extract(dow from d) between 2 and 5
+order by d desc
+limit 1;
+
+-- More calendar data. day_offset is relative to the base day; staff work on
+-- every row's day: demo day is Tue-Fri, +1 is Wed-Sat (Nika is off, see
+-- time_off), +2 is Thu-Sun (only Luka works every one of those).
+-- Each row: base ('demo' | 'past'), day offset, staff, service, customer,
+-- name, phone, local time, source, status. Upcoming online bookings per
+-- customer stay within the cap of 3 (…c1: 1, …c2: 3).
+insert into public.bookings (
+  shop_id, staff_id, service_id, customer_id, customer_name, customer_phone,
+  price_gel, duration_min, start_at, end_at, source, status, cancelled_at
+)
+select '00000000-0000-4000-8000-000000000001', b.staff_id, b.service_id, b.customer_id,
+       b.customer_name, b.customer_phone, s.price_gel, s.duration_min,
+       (d.day + b.day_offset + b.local_time) at time zone 'Asia/Tbilisi',
+       (d.day + b.day_offset + b.local_time + make_interval(mins => s.duration_min))
+         at time zone 'Asia/Tbilisi',
+       b.source, b.status,
+       case when b.status = 'cancelled' then now() end
+from (values
+  -- demo day
+  ('demo', 0, '00000000-0000-4000-8000-0000000000a1'::uuid, '00000000-0000-4000-8000-0000000000b3'::uuid,
+   null::uuid, 'ლევანი', '+995555333333', time '16:00', 'manual', 'booked'),
+  ('demo', 0, '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000b1',
+   '00000000-0000-4000-8000-0000000000c1', 'დავით', '+995555111111', time '14:00', 'online', 'cancelled'),
+  ('demo', 0, '00000000-0000-4000-8000-0000000000a3', '00000000-0000-4000-8000-0000000000b2',
+   '00000000-0000-4000-8000-0000000000c2', 'ნინო', '+995555222222', time '10:30', 'online', 'booked'),
+  -- demo day + 1
+  ('demo', 1, '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b4',
+   '00000000-0000-4000-8000-0000000000c2', 'ნინო', '+995555222222', time '10:00', 'online', 'booked'),
+  ('demo', 1, '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000b1',
+   null, 'Walk-in', null, time '17:00', 'manual', 'booked'),
+  -- demo day + 2
+  -- (manual: customer …c1 must keep <= 1 upcoming online booking, because
+  -- scripts/race-test.ts books for …c1 and the cap is 3)
+  ('demo', 2, '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000b3',
+   null, 'ანა', '+995555444444', time '13:00', 'manual', 'booked'),
+  -- past day: finished bookings
+  ('past', 0, '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b1',
+   '00000000-0000-4000-8000-0000000000c1', 'დავით', '+995555111111', time '11:00', 'online', 'done'),
+  ('past', 0, '00000000-0000-4000-8000-0000000000a3', '00000000-0000-4000-8000-0000000000b3',
+   '00000000-0000-4000-8000-0000000000c2', 'ნინო', '+995555222222', time '12:00', 'online', 'no_show'),
+  ('past', 0, '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000b1',
+   null, 'Walk-in', null, time '15:00', 'manual', 'done')
+) as b(base, day_offset, staff_id, service_id, customer_id, customer_name, customer_phone,
+       local_time, source, status)
+join (select 'demo' as base, day from demo_day
+      union all
+      select 'past', day from past_day) d on d.base = b.base
+join public.services s on s.id = b.service_id;
+
 drop table demo_day;
+drop table past_day;
+
+-- ---------------------------------------------------------------------------
+-- Demo shop owner login (LOCAL ONLY, test credentials):
+--   email owner@demo.test, password demo-owner-pass
+-- Inserted straight into auth.users / auth.identities (signup is disabled).
+-- The token columns must be '' rather than null, or GoTrue fails to load the
+-- user on sign-in.
+-- ---------------------------------------------------------------------------
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  email_change_token_current, phone_change, phone_change_token, reauthentication_token
+) values (
+  '00000000-0000-0000-0000-000000000000', '00000000-0000-4000-8000-0000000000d1',
+  'authenticated', 'authenticated', 'owner@demo.test',
+  extensions.crypt('demo-owner-pass', extensions.gen_salt('bf')), now(),
+  '{"provider": "email", "providers": ["email"]}', '{}', now(), now(),
+  '', '', '', '', '', '', '', ''
+);
+
+insert into auth.identities (
+  id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at
+) values (
+  '00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000d1',
+  '00000000-0000-4000-8000-0000000000d1', 'email',
+  '{"sub": "00000000-0000-4000-8000-0000000000d1", "email": "owner@demo.test", "email_verified": true}',
+  now(), now(), now()
+);
+
+insert into public.shop_members (user_id, shop_id, role)
+values ('00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-000000000001', 'owner');

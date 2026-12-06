@@ -16,6 +16,21 @@ export function normalizeGeorgianMobile(input: string): string | null {
   return m ? `+995${m[1]}` : null;
 }
 
+/**
+ * Georgian number (9-digit national number, first digit 2–9: landlines such as
+ * 32 2xx xx xx in Tbilisi, mobiles 5xx, 7xx) → E.164, or null. Accepts
+ * +995 / 00995 / 995 or the old trunk "0" in front. Used for the shop's
+ * contact phone, which may be a landline; customers must use
+ * normalizeGeorgianMobile (they receive SMS).
+ */
+const GEORGIAN_PHONE = /^(?:\+995|00995|995|0)?([2-9]\d{8})$/;
+
+export function normalizeGeorgianPhone(input: string): string | null {
+  const compact = input.replace(SEPARATORS, "");
+  const m = GEORGIAN_PHONE.exec(compact);
+  return m ? `+995${m[1]}` : null;
+}
+
 /** "+995555123456" → "555 12 34 56". Anything else is returned unchanged. */
 export function formatGeorgianMobile(e164: string): string {
   const m = E164_GEORGIAN_MOBILE.exec(e164);

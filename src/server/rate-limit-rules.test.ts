@@ -4,6 +4,7 @@ import {
   isGlobalSmsRule,
   otpSendRules,
   otpVerifyRules,
+  ownerSignInRules,
   type RateLimitRule,
 } from "./rate-limit-rules";
 
@@ -74,5 +75,19 @@ describe("isGlobalSmsRule", () => {
     expect(isGlobalSmsRule(shop)).toBe(false);
     expect(isGlobalSmsRule(ip)).toBe(false);
     expect(isGlobalSmsRule(phone)).toBe(false);
+  });
+});
+
+describe("ownerSignInRules", () => {
+  it("checks the IP bucket (10 / 15 min) before the email (10 / hour)", () => {
+    expect(ownerSignInRules({ ipKey: "ip:203.0.113.7", email: "owner@demo.test" })).toEqual([
+      { key: "login:15m:ip:203.0.113.7", windowSec: 900, max: 10 },
+      { key: "login:1h:email:owner@demo.test", windowSec: 3600, max: 10 },
+    ]);
+  });
+
+  it("buckets emails case-insensitively", () => {
+    const [, a] = ownerSignInRules({ ipKey: "ip:unknown", email: "Owner@Demo.TEST" });
+    expect(a.key).toBe("login:1h:email:owner@demo.test");
   });
 });
