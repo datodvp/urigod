@@ -3,7 +3,7 @@
 ## One app, many shops
 
 There is one Next.js 16 app (App Router, React 19, Tailwind 4, TypeScript strict), deployed once
-(Vercel), backed by one Supabase project (Postgres 17, Auth, Storage, later pg_cron). Every shop is
+(Vercel), backed by one Supabase project (Postgres 17, Auth, Storage, pg_cron + pg_net for scheduled jobs). Every shop is
 a row in `public.shops`. A shop is reached by host:
 
 | Host                                                                       | Target                             | Internal route |
@@ -42,12 +42,17 @@ a row in `public.shops`. A shop is reached by host:
    run → log + `"unknown"` on unexpected errors → `revalidatePath("/dashboard", "layout")`). The
    shop comes from the owner's `shop_members` row, never from the client. Contract:
    `src/lib/dashboard-contract.ts`; details: `docs/features/shop-dashboard.md`.
+5. **Route handlers (`src/app/api/…`)** are reached on any host (the proxy matcher skips
+   `api/`), so they must authenticate themselves. The only one is
+   `POST /api/cron/reminders` (bearer `CRON_SECRET`, called by pg_cron via pg_net every 5 min;
+   see `docs/features/reminders.md`). Everything user-facing still uses Server Actions.
 
 ## Layers (enforced by convention and ESLint)
 
 ```
 src/core/      Pure business logic. No Next/React/Supabase/I/O; `now` is passed in.
                availability/  the slot engine (see availability-engine.md)
+               reminders/     text.ts (reminder SMS text: Latin transliteration, GSM-7, ≤ 160)
                booking/       cancel-policy.ts (can a booking still be cancelled?),
                               status.ts (owner status transitions)
                schedule/      calendar dates (weeks start Monday), working-hours expansion
@@ -86,7 +91,11 @@ backend later.
 
 Zod-validated on first use: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
 `SUPABASE_SECRET_KEY`, `ROOT_DOMAIN`, `OTP_SECRET` (at least 32 chars), and optional
-`SMS_PROVIDER`. `SUPABASE_DB_URL` is only used by scripts. Template: `.env.example`. The local
+`SMS_PROVIDER`, `CRON_SECRET` (bearer of `/api/cron/reminders`; the schema accepts any string so a typo can't
+break the site, and the route answers 503 when it is unset, shorter than 32 chars, or the local value
+in production) and `APP_PORT` (development only, default 3000, garbage → 3000: port used in shop
+links built without a request, i.e. reminder cancel links). Rule: optional feature variables must
+not fail the schema; the feature checks them itself. `SUPABASE_DB_URL` is only used by scripts. Template: `.env.example`. The local
 values live in `.env.local`, which is gitignored.
 
 ## Rendering and caching
@@ -96,7 +105,8 @@ values live in `.env.local`, which is gitignored.
 - In this Next version `params` / `searchParams` are Promises, and `cookies()` / `headers()` are
   async. Global `PageProps<"/route">` / `LayoutProps<…>` types come from `next typegen`
   (`npm run typecheck` runs it).
-- Client components get data through Server Actions (`"use server"`), not route handlers.
+- Client components get data through Server Actions (`"use server"`), not route handlers. The
+  cron route sets `dynamic = "force-dynamic"`, `runtime = "nodejs"`, `maxDuration = 60`.
 
 ## Internationalization
 

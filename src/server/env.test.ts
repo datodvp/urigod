@@ -30,4 +30,21 @@ describe("serverEnvSchema", () => {
   it("still requires a long OTP secret", () => {
     expect(serverEnvSchema.safeParse({ ...base, OTP_SECRET: "short" }).success).toBe(false);
   });
+
+  it("never fails on CRON_SECRET (a typo must not take the site down; the route checks it)", () => {
+    expect(serverEnvSchema.parse(base).CRON_SECRET).toBeUndefined();
+    expect(serverEnvSchema.parse({ ...base, CRON_SECRET: "" }).CRON_SECRET).toBeUndefined();
+    expect(serverEnvSchema.parse({ ...base, CRON_SECRET: "short" }).CRON_SECRET).toBe("short");
+    expect(serverEnvSchema.parse({ ...base, CRON_SECRET: "c".repeat(40) }).CRON_SECRET).toBe(
+      "c".repeat(40),
+    );
+  });
+
+  it("defaults APP_PORT to 3000 and falls back to 3000 on garbage instead of failing", () => {
+    expect(serverEnvSchema.parse(base).APP_PORT).toBe(3000);
+    expect(serverEnvSchema.parse({ ...base, APP_PORT: "3001" }).APP_PORT).toBe(3001);
+    for (const APP_PORT of ["", "0", "65536", "abc", "30.5"]) {
+      expect(serverEnvSchema.parse({ ...base, APP_PORT }).APP_PORT, APP_PORT).toBe(3000);
+    }
+  });
 });

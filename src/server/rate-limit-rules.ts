@@ -55,6 +55,19 @@ export function manualBookingRules(shopId: string): RateLimitRule[] {
   return [{ key: `booking:manual:1d:shop:${shopId}`, windowSec: DAY, max: 200 }];
 }
 
+/**
+ * Reminder SMS (one per booking, sent by the reminder job): platform
+ * 5000/day, then shop 500/day. Separate from the OTP buckets so a reminder
+ * burst cannot block OTP codes and vice versa. A hit means something is wrong
+ * (bulk fake bookings or a bug), so the job logs ALERT and skips the SMS.
+ */
+export function reminderSmsRules(shopId: string): RateLimitRule[] {
+  return [
+    { key: "sms:reminder:global:1d", windowSec: DAY, max: 5000 },
+    { key: `sms:reminder:shop:${shopId}:1d`, windowSec: DAY, max: 500 },
+  ];
+}
+
 /** Online booking attempts: 10 per customer per hour. */
 export function bookingCreateRules(customerId: string): RateLimitRule[] {
   return [{ key: `booking:create:customer:${customerId}`, windowSec: HOUR, max: 10 }];

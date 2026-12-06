@@ -533,6 +533,22 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      claim_due_reminders: {
+        Args: { p_limit?: number };
+        Returns: {
+          booking_id: string;
+          cancel_token: string;
+          customer_phone: string;
+          service_name: string;
+          shop_custom_domain: string;
+          shop_id: string;
+          shop_name: string;
+          shop_slug: string;
+          staff_name: string;
+          start_at: string;
+        }[];
+      };
+      cleanup_expired: { Args: Record<PropertyKey, never>; Returns: Json };
       create_booking: {
         Args: {
           p_customer_id?: string;
@@ -583,6 +599,7 @@ export type Database = {
       };
       set_working_hours: { Args: { p_ranges: Json; p_staff_id: string }; Returns: undefined };
       shop_settings_valid: { Args: { s: Json }; Returns: boolean };
+      trigger_reminder_job: { Args: Record<PropertyKey, never>; Returns: number };
     };
     Enums: {
       [_ in never]: never;

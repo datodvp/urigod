@@ -50,7 +50,7 @@ Prerequisites: Node 20.9+ and **Docker Desktop** (WSL 2 backend). Docker runs th
 npm install
 npm run db:start          # starts local Supabase in Docker (first run downloads images)
 npx supabase status       # prints the URL + publishable/secret keys
-copy .env.example .env.local   # then paste the keys, and generate OTP_SECRET (command in the file)
+copy .env.example .env.local   # then paste the keys, generate OTP_SECRET, set CRON_SECRET (commands in the file)
 npm run db:reset          # applies migrations + seed
 npm run dev
 ```
@@ -139,6 +139,7 @@ cookie, so classic dynamic rendering is simpler.
       180-day device sessions (per shop), confirmation, cancel link `/c/{token}`, SMS cost and abuse limits
 - [x] 4. Shop dashboard: owner login, day/week calendar per staff, manual bookings, booking
       actions, services, staff, working hours, time off, settings with logo upload
-- [ ] 5. Reminders
+- [x] 5. Reminders: one Latin GSM-7 reminder SMS per booking with the cancel link (pg_cron → pg_net →
+      `/api/cron/reminders`, at-most-once, daily caps), nightly cleanup of OTP codes, rate limits and sessions
 - [ ] 6. Super admin and domains
 - [ ] 7. Pilot polish

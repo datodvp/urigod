@@ -4,15 +4,15 @@ Keep this in sync with the milestone checklist in `/README.md`.
 
 ## Milestones (from the brief)
 
-| #   | Milestone                                                                                         | Status              | Notes                                |
-| --- | ------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------ |
-| 1   | Foundation: schema, RLS, seed, host routing, i18n, env, README                                    | ✅ done (`836a533`) | docs: architecture.md, data-model.md |
-| 2   | Availability engine: pure logic, tests, exclusion constraint, transactional booking               | ✅ done (`836a533`) | docs: availability-engine.md         |
-| 3   | Customer booking page: 3 paths, "any", OTP, 180-day device, confirmation, cancel link, SMS limits | ✅ done (`8200b64`) | docs: features/customer-booking.md   |
-| 4   | Shop dashboard (`app.` host)                                                                      | ✅ done             | docs: features/shop-dashboard.md     |
-| 5   | Reminders                                                                                         | ⬜                  | see below                            |
-| 6   | Super admin and domains (`admin.` host)                                                           | ⬜                  | see below                            |
-| 7   | Pilot polish                                                                                      | ⬜                  | see below                            |
+| #   | Milestone                                                                                         | Status                | Notes                                |
+| --- | ------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------ |
+| 1   | Foundation: schema, RLS, seed, host routing, i18n, env, README                                    | ✅ done (`836a533`)   | docs: architecture.md, data-model.md |
+| 2   | Availability engine: pure logic, tests, exclusion constraint, transactional booking               | ✅ done (`836a533`)   | docs: availability-engine.md         |
+| 3   | Customer booking page: 3 paths, "any", OTP, 180-day device, confirmation, cancel link, SMS limits | ✅ done (`8200b64`)   | docs: features/customer-booking.md   |
+| 4   | Shop dashboard (`app.` host)                                                                      | ✅ done               | docs: features/shop-dashboard.md     |
+| 5   | Reminders                                                                                         | ✅ done (uncommitted) | docs: features/reminders.md          |
+| 6   | Super admin and domains (`admin.` host)                                                           | ⬜                    | see below                            |
+| 7   | Pilot polish                                                                                      | ⬜                    | see below                            |
 
 ### Milestone 4: shop dashboard
 
@@ -26,7 +26,7 @@ Done. See features/shop-dashboard.md:
 
 Security review fixes are in `20261207000002_dashboard_hardening.sql`.
 
-Next: Milestone 5 (reminders). Before it, decide the production SMS provider. Before the pilot,
+Milestone 5 (reminders) is done; next is Milestone 6. Before the pilot, decide the production SMS provider and
 set the production Auth settings (password length 12+, captcha); see security.md.
 
 - Owner login with Supabase Auth (email + password; signup disabled; accounts created by admin).
@@ -39,10 +39,20 @@ set the production Auth settings (password length 12+, captcha); see security.md
 
 ### Milestone 5: reminders
 
-- pg_cron job (or Vercel Cron) for bookings due within `reminder_before_min`, using
-  `bookings_reminder_due_idx`. Send one SMS with the cancel link, then set `reminder_sent_at`
-  (idempotent).
-- Cleanup jobs: expired `otp_codes`, old `rate_limits`, expired `customer_sessions`.
+Done. See features/reminders.md, D-25 … D-27:
+
+- pg_cron `urigod-reminders` (every 5 min) → `trigger_reminder_job()` → pg_net POST
+  `/api/cron/reminders` (bearer `CRON_SECRET` = Vault `reminder_job_secret`) →
+  `runReminderJob` → `claim_due_reminders()` (stamps `reminder_sent_at` first: at-most-once) →
+  one Latin GSM-7 SMS (≤ 160 chars) with the cancel link via `SmsProvider`.
+- Caps: 5000 reminders/day platform (block → run stops, rows released for the next tick), 500/day
+  per shop (block → that reminder is lost), 500 per run. Nothing is claimed without an SMS provider
+  or with a broken production `ROOT_DOMAIN`. Owner-supplied names are stripped of link characters
+  (`smsName`).
+- Cleanup: pg_cron `urigod-cleanup` (03:00 UTC) runs `cleanup_expired()` (OTP codes, rate-limit
+  windows, expired device sessions).
+- Production setup: Vault secrets `reminder_job_url` / `reminder_job_secret` and `CRON_SECRET`
+  in Vercel (same value).
 
 ### Milestone 6: super admin and domains
 
@@ -53,6 +63,9 @@ set the production Auth settings (password length 12+, captcha); see security.md
 
 - Rate limit on availability lookups, backups and PITR decision, HSTS.
 - Production SMS provider, monitoring and alerting (the `ALERT:` log lines).
+- Reminder job heartbeat: nothing alerts today when pg_cron never reaches the app (cron off,
+  wrong Vault URL or secret, app down). Idea: the route stores its last successful run and an
+  uptime check or the admin page flags it when that is older than 15 minutes.
 - UX polish (summary bar at 360px).
 
 ## Open items / known gaps
@@ -60,7 +73,7 @@ set the production Auth settings (password length 12+, captcha); see security.md
 | Item                                                                                         | Where                                                                |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | Real Georgian SMS provider: **the user's choice** (needs a paid service, so ask first)       | `src/server/sms/`, `PRODUCTION_SMS_PROVIDERS` in `src/server/env.ts` |
-| No cleanup of otp_codes / rate_limits / expired sessions                                     | M5                                                                   |
+| Reminder sends are not retried and there are no delivery reports (at-most-once, D-26)        | with the real SMS provider (M7)                                      |
 | No rate limit on `getAvailabilityAction`                                                     | M7                                                                   |
 | Invalid cancel token returns HTTP 200 (not-found content, because loading.tsx streams first) | `src/app/s/[host]/c/[token]`                                         |
 | Sticky summary bar wraps to 2 rows at 360px                                                  | `BookingFlow.tsx`                                                    |

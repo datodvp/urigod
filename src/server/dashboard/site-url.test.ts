@@ -50,3 +50,54 @@ describe("shopSiteUrl", () => {
     ).toBe("http://demo.localhost");
   });
 });
+
+describe("shopSiteUrl with an explicit port (reminder job, no request)", () => {
+  it("uses the given dev port and ignores it in production", () => {
+    expect(
+      shopSiteUrl(
+        { slug: "demo", customDomain: null },
+        { rootDomain: "localhost", port: 3000, development: true },
+      ),
+    ).toBe("http://demo.localhost:3000");
+    expect(
+      shopSiteUrl(
+        { slug: "demo", customDomain: null },
+        { rootDomain: "localhost", port: "3001", development: true },
+      ),
+    ).toBe("http://demo.localhost:3001");
+    expect(
+      shopSiteUrl(
+        { slug: "demo", customDomain: null },
+        { rootDomain: "urigod.ge", port: 3000, development: false },
+      ),
+    ).toBe("https://demo.urigod.ge");
+    expect(
+      shopSiteUrl(
+        { slug: "demo", customDomain: "demo.ge" },
+        { rootDomain: "localhost", port: 3000, development: true },
+      ),
+    ).toBe("https://demo.ge");
+  });
+
+  it("prefers the explicit port over the request host and rejects garbage", () => {
+    expect(
+      shopSiteUrl(
+        { slug: "demo", customDomain: null },
+        {
+          rootDomain: "localhost",
+          port: 4000,
+          requestHost: "app.localhost:3000",
+          development: true,
+        },
+      ),
+    ).toBe("http://demo.localhost:4000");
+    for (const port of [0, 70000, "abc", "", null]) {
+      expect(
+        shopSiteUrl(
+          { slug: "demo", customDomain: null },
+          { rootDomain: "localhost", port, development: true },
+        ),
+      ).toBe("http://demo.localhost");
+    }
+  });
+});

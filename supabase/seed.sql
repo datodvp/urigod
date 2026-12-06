@@ -189,3 +189,34 @@ insert into auth.identities (
 
 insert into public.shop_members (user_id, shop_id, role)
 values ('00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-000000000001', 'owner');
+
+-- ---------------------------------------------------------------------------
+-- Reminder job Vault secrets (LOCAL ONLY, test values).
+-- pg_cron's 'urigod-reminders' job calls public.trigger_reminder_job(), which
+-- POSTs to this URL with "Authorization: Bearer <secret>". The secret must equal
+-- CRON_SECRET in .env.local. host.docker.internal reaches the Next dev server on
+-- the host from inside the database container. Upsert by name, so re-running the
+-- seed doesn't fail on the unique secret name.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_secret record;
+  v_id uuid;
+begin
+  for v_secret in
+    select * from (values
+      ('reminder_job_url', 'http://host.docker.internal:3000/api/cron/reminders',
+       'URL pg_cron POSTs to for reminder SMS'),
+      ('reminder_job_secret', 'local-dev-reminder-secret-0123456789abcdef',
+       'Bearer token for the reminder cron route (= CRON_SECRET)')
+    ) as t(name, value, description)
+  loop
+    select s.id into v_id from vault.secrets s where s.name = v_secret.name;
+    if v_id is null then
+      perform vault.create_secret(v_secret.value, v_secret.name, v_secret.description);
+    else
+      perform vault.update_secret(v_id, v_secret.value, v_secret.name, v_secret.description);
+    end if;
+  end loop;
+end;
+$$;

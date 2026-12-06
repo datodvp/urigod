@@ -5,6 +5,7 @@ import {
   otpSendRules,
   otpVerifyRules,
   ownerSignInRules,
+  reminderSmsRules,
   type RateLimitRule,
 } from "./rate-limit-rules";
 
@@ -89,5 +90,18 @@ describe("ownerSignInRules", () => {
   it("buckets emails case-insensitively", () => {
     const [, a] = ownerSignInRules({ ipKey: "ip:unknown", email: "Owner@Demo.TEST" });
     expect(a.key).toBe("login:1h:email:owner@demo.test");
+  });
+});
+
+describe("reminderSmsRules", () => {
+  it("checks the platform reminder cap before the per-shop cap", () => {
+    expect(summary(reminderSmsRules(SHOP))).toEqual([
+      "sms:reminder:global:1d 5000/86400s",
+      `sms:reminder:shop:${SHOP}:1d 500/86400s`,
+    ]);
+  });
+
+  it("uses buckets separate from the OTP caps", () => {
+    for (const rule of reminderSmsRules(SHOP)) expect(isGlobalSmsRule(rule)).toBe(false);
   });
 });

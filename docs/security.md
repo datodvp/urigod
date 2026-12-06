@@ -143,6 +143,93 @@ Proven by `npm run test:race`. Details are in data-model.md.
 - The cutoff is enforced in SQL. A missing cutoff falls back to 120 minutes and can't skip the
   check.
 
+## Reminder job and housekeeping (Milestone 5, `20261208000001_reminders.sql`)
+
+- **Trigger:** pg_cron job `urigod-reminders` (every 5 min) runs `public.trigger_reminder_job()`,
+  which POSTs via pg_net to the app's `/api/cron/reminders` with `Authorization: Bearer
+<reminder_job_secret>`. URL and secret live in **Supabase Vault** (`reminder_job_url`,
+  `reminder_job_secret`), never in migrations or the repo (the local test value in
+  `supabase/seed.sql` is local only; the seed never runs in production). The app route must
+  compare the bearer with `CRON_SECRET` (constant-time) before doing anything, and both values
+  must be rotated together (see data-model.md, Vault secrets).
+- **https only** (`20261208000002_reminder_https.sql`): `trigger_reminder_job()` refuses a
+  `reminder_job_url` that isn't `https://`, except the local development hosts `localhost`,
+  `127.0.0.1` and `host.docker.internal` (with an optional port). A refused URL raises the warning
+  `ALERT: reminder_job_url must use https://` and sends nothing, so the bearer secret never travels in
+  clear text.
+- **Vault readable by service_role (known, accepted):** `vault.decrypted_secrets` is readable by
+  `service_role` (Supabase default). The service-role key already bypasses everything, so this adds
+  no new exposure. Keep that key server-only.
+- **Who can run what** (verified with curl against `/rest/v1/rpc/...`):
+  - `claim_due_reminders(int)`: service_role only (anon 401, authenticated 403, service_role 200);
+  - `cleanup_expired()`: service_role only (same results);
+  - `trigger_reminder_job()`: no API role at all (anon 401, authenticated and service_role 403);
+    only `postgres` / pg_cron. It reads Vault, so it must never become callable.
+- **At-most-once SMS:** `claim_due_reminders()` stamps `reminder_sent_at` under `FOR UPDATE SKIP
+LOCKED` before the app sends; concurrent or repeated calls (overlapping cron runs, a retried
+  HTTP call) never return the same booking twice. A failed send is logged, not retried (D-26).
+- **SMS cost/abuse bounds:** only `booked` bookings with a Georgian mobile (`^\+9955[0-9]{8}$`,
+  also a CHECK) of an **active** shop with reminders on; no reminder for bookings created inside
+  the reminder window; max 500 per call (the app asks for 50), one call per 5 minutes.
+- **Manual-booking abuse bound (accepted):** an owner can make the platform text arbitrary
+  Georgian mobiles through manual bookings, at most about 200 per shop per day
+  (`manualBookingRules`), and each gets one reminder. This is accepted because owners are vetted
+  (accounts are created by the super admin). The owner-controlled parts of the SMS (shop and
+  service name) go through `smsName()`, so they can't carry a link, see below.
+- **pg_net grants (known, accepted):** Supabase grants `EXECUTE` on `net.http_get` /
+  `net.http_post` and `USAGE` on schema `net` to anon, authenticated and service_role (owned by
+  `supabase_admin`; `postgres` can't revoke it). It is not reachable: schema `net` is not in the
+  PostgREST exposed schemas or `extra_search_path`, and no public function calls it with the
+  caller's rights. Don't add `net` to `api.schemas` or write a SECURITY INVOKER wrapper.
+- **App route `POST /api/cron/reminders`** (`src/app/api/cron/reminders/route.ts`): the proxy
+  skips `/api/`, so it answers on every host and authenticates itself.
+  - **Secret rules:** `cronSecretProblem()` (`src/server/reminders-auth.ts`) → 503
+    `not_configured` with an `ALERT:` log naming the reason when `CRON_SECRET` is unset or empty,
+    shorter than 32 chars, or, in production, equal to the known local value
+    `local-dev-reminder-secret-0123456789abcdef` (`LOCAL_CRON_SECRET`). The env schema accepts any
+    string on purpose: a typo only disables reminders and doesn't take the site down (an env parse
+    error would break every page).
+  - **The 503 comes before the auth check (accepted).** An unauthenticated caller can learn that
+    reminders aren't configured. That reveals no secret, and it makes misconfiguration visible
+    in `net._http_response`.
+  - **Auth:** `isAuthorizedCronRequest` compares SHA-256(header) with
+    SHA-256(`Bearer {CRON_SECRET}`) using `crypto.timingSafeEqual` (constant time, no length
+    leak). A mismatch → 401 `{error:"unauthorized"}` with no detail. GET → 405.
+  - A caller holding the secret can at worst trigger the job early: rows are only claimed when
+    due, and the caps still apply.
+- **Refuse before claiming:** `runReminderJob` checks the config before it calls
+  `claim_due_reminders`, so a broken deploy burns no reminders. In production, a `ROOT_DOMAIN`
+  of `localhost` or one without a dot → 500 `misconfigured` (`ReminderMisconfiguredError`,
+  `ALERT:`). No SMS provider → 500 `sms_unavailable`. Custom domains are put into cancel links
+  as stored, so they **must be verified before an admin sets them** (Milestone 6).
+- **Owner-controlled text:** shop and service names go through `smsName()`
+  (`src/core/reminders/text.ts`): transliteration and GSM-7, then only letters, digits, space and
+  `& ' -` are kept, and `. / : @ _` and everything else become spaces. A name like
+  `Gaukmeba: evil.ge/c/x` therefore can't put a second link or a fake cancel URL into a
+  platform-sent SMS. The real cancel URL is built by the server and is never altered.
+- **Reminder caps** (`reminderSmsRules`, separate buckets from OTP, global first):
+  - **Platform** `sms:reminder:global:1d` 5000/day. When it blocks, the run **stops**. Every
+    claimed but unsent row of this run is **released** (`reminder_sent_at = null`, filtered by
+    the claimed ids and their shop ids and `reminder_sent_at is not null`) and retried on the next
+    tick. One `ALERT:` is logged per run. If the release fails, `ALERT` is logged and those
+    reminders are lost.
+  - **Shop** `sms:reminder:shop:{shopId}:1d` 500/day. A blocked reminder is not sent and **stays
+    claimed (lost)**, with `ALERT: reminder SMS cap … shop {id}`. This is deliberate: a shop over
+    500 per day is abnormal, and retrying would re-alert every tick. Its global hit was already
+    counted (accepted).
+- **Run bounds:** batches of 50, at most 10 claims, no new claim after 20 s, 10 sends in parallel,
+  and each send times out after 5 s (`REMINDER_SEND_TIMEOUT_MS`). Worst case per batch:
+  5 rounds × 5 s = 25 s, so a run ends by about 45 s, inside `maxDuration` 60.
+- **Loss paths** (at-most-once, D-26): provider error, send timeout (the SMS may still arrive),
+  rate-limit DB error, malformed row, shop cap, the function being killed between claim and send,
+  and a failed release.
+- **Logs:** reminder logs carry the booking id and `maskPhone(phone)`. Provider error text is
+  passed through `maskPhonesIn`, and 48-hex tokens are replaced by `<token>`. The cancel token is
+  never logged, except by the dev-only `ConsoleSmsProvider`, which prints the whole SMS (as it does
+  for OTP codes).
+- **Cleanup:** cron job `urigod-cleanup` (03:00 UTC daily) runs `cleanup_expired()`: OTP codes
+  older than 1 day, rate-limit windows older than 2 days, expired device sessions.
+
 ## Rate limits (`src/server/rate-limit-rules.ts`, SQL `rate_limit_hit`)
 
 These are fixed windows in Postgres, so no Redis is needed. Rules are checked in order and the
@@ -150,14 +237,15 @@ first blocked rule stops the check, so later (more personal) buckets aren't char
 buckets go first, which means an attacker blocked by the IP cap can't burn a victim's per-phone
 quota.
 
-| Action            | Rules (in order)                                                                                                                 |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Send OTP SMS      | platform `sms:global:1h` 300/h, `sms:global:1d` 2000/day (a hit logs `ALERT:`) → shop 60/h → IP 20/h → phone 1/60 s, 5/h, 10/day |
-| Verify OTP        | IP 30/h → phone 15/day                                                                                                           |
-| Create booking    | customer 10/h                                                                                                                    |
-| Upcoming bookings | SQL cap: 3 upcoming **online** bookings per customer per shop (`too_many_bookings`)                                              |
-| Owner sign-in     | IP `login:15m:{ipKey}` 10/15 min → email `login:1h:email:{email}` 10/h (every attempt counts; `ownerSignInRules`)                |
-| Manual booking    | shop `booking:manual:1d:shop:{shopId}` 200/day (`manualBookingRules`, error `rate_limited`)                                      |
+| Action            | Rules (in order)                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Send OTP SMS      | platform `sms:global:1h` 300/h, `sms:global:1d` 2000/day (a hit logs `ALERT:`) → shop 60/h → IP 20/h → phone 1/60 s, 5/h, 10/day    |
+| Verify OTP        | IP 30/h → phone 15/day                                                                                                              |
+| Create booking    | customer 10/h                                                                                                                       |
+| Upcoming bookings | SQL cap: 3 upcoming **online** bookings per customer per shop (`too_many_bookings`)                                                 |
+| Owner sign-in     | IP `login:15m:{ipKey}` 10/15 min → email `login:1h:email:{email}` 10/h (every attempt counts; `ownerSignInRules`)                   |
+| Manual booking    | shop `booking:manual:1d:shop:{shopId}` 200/day (`manualBookingRules`, error `rate_limited`)                                         |
+| Reminder SMS      | platform `sms:reminder:global:1d` 5000/day → shop `sms:reminder:shop:{shopId}:1d` 500/day (`reminderSmsRules`; a hit logs `ALERT:`) |
 
 **Owner sign-in limits are a UX layer, not the brute-force guard.** GoTrue's
 `POST /auth/v1/token?grant_type=password` is public (publishable key) and can be called directly,
@@ -227,11 +315,51 @@ rolled-back transactions as `authenticated` / `service_role`):
 - Owner sign-in limits are bypassable (direct GoTrue calls) → documented above; GoTrue limits are
   the real guard, production password length and captcha are open items.
 
+### M5 review
+
+A security review of Milestone 5 (reminders) found these. Findings 7 and 9 were handled by the
+lead outside the app code and are not described here yet (TODO for the lead: fill them in). The
+reminder URL https rule from that work is in `20261208000002_reminder_https.sql`.
+
+1. **Owner-controlled names in a platform SMS** could carry links or a fake cancel URL →
+   `smsName()` keeps only letters, digits, space and `& ' -` (tests:
+   `"Gaukmeba: evil.ge/c/x"`, `"http://x.y"`).
+2. **Env typos could take the site down** (Zod `min(32)` on `CRON_SECRET`, strict
+   `APP_PORT`) → `CRON_SECRET` is any string in the schema, and the route checks it
+   (`cronSecretProblem`, 503 + ALERT, including the local value in production). `APP_PORT`
+   uses `.catch(3000)`. The 503 before auth is accepted.
+3. **The time budget could overrun `maxDuration`** → 5 s timeout per send, batch 50,
+   concurrency 10, no new claim after 20 s (worst case about 45 s). The loss paths are documented.
+4. **The global cap burned every shop's reminders** → on a global block the run stops and the
+   unsent claimed rows are released for the next tick. A shop-cap block still burns the row
+   (documented).
+5. **A booking cancelled between claim and send still gets the SMS** → accepted (a window of a
+   few seconds; the cancel page shows it as cancelled).
+6. **A production deploy with `ROOT_DOMAIN=localhost` (or no dot)** would send dead links →
+   refused before claiming (500 `misconfigured`). Custom domains must be verified before use
+   (Milestone 6).
+7. **The bearer secret could travel over plain HTTP** if the production Vault URL were `http://` →
+   fixed in `20261208000002_reminder_https.sql`: `trigger_reminder_job()` refuses non-https
+   `reminder_job_url` values (local hosts excepted) and logs `ALERT:`.
+8. **There is no alert when the job never reaches the app** (cron off, URL wrong, app down) →
+   open item, see below and roadmap Milestone 7.
+9. **The route answers 503 `not_configured` before checking the bearer**, so an anonymous caller
+   can tell whether `CRON_SECRET` is set → accepted (tiny information; useful for debugging).
+10. **`service_role` can read `vault.decrypted_secrets`** → Supabase default, accepted (that
+    key already has full access).
+
 ## Open items
 
 - A real SMS provider (the user's choice), probably with delivery-failure monitoring.
-- Cleanup jobs (pg_cron, Milestone 5): expired `otp_codes`, old `rate_limits` windows, expired
-  `customer_sessions`.
+- Reminder delivery failures are only logged (at-most-once, D-26); no alerting yet.
+- No alert when the reminder job never reaches the app (pg_cron disabled, wrong Vault URL or
+  secret, app down): pg_net failures only show in `net._http_response`. Idea: a heartbeat, where
+  the route records its last successful run and an external uptime check or the admin page flags
+  it when that is older than 15 minutes (Milestone 7).
+- Custom domains go into reminder cancel links as stored; they must be verified (DNS / Vercel)
+  before an admin sets them (Milestone 6).
+- Production: create the Vault secrets `reminder_job_url` / `reminder_job_secret` and set
+  `CRON_SECRET` to the same value, else no reminders are sent (the job is a silent no-op).
 - A rate limit on `getAvailabilityAction` (Milestone 7). It's read-only but costs DB queries.
 - Backups: Supabase daily backups on the paid plan / PITR. Decide before the pilot (Milestone 7).
 - HTTPS: provided by Vercel, including custom domains (Milestone 6). Set the HSTS header then.

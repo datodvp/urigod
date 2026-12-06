@@ -180,3 +180,66 @@ every decision with trade-offs or any deviation from the brief. If a decision is
   the owner's own page.
 - **Trade-off:** The manual-booking window also applies to service-role callers (simpler, no
   known need for more).
+
+### D-25 Reminders scheduled by pg_cron + pg_net calling the app (M5)
+
+- **Context:** Reminder SMS must go out every few minutes (`reminder_before_min` is per shop, in
+  minutes). Vercel Hobby cron jobs run at most once a day. The `SmsProvider` (and its logging,
+  masking and future real provider) lives in the Next.js app, not in the database.
+- **Decision:** pg_cron job `urigod-reminders` runs every 5 minutes and calls
+  `public.trigger_reminder_job()`, which POSTs via pg_net to the app's `/api/cron/reminders` with a
+  bearer secret. URL and secret are Vault secrets (`reminder_job_url`, `reminder_job_secret`); the
+  app checks the bearer against `CRON_SECRET`, claims due bookings with
+  `claim_due_reminders()` and sends through `SmsProvider`. Housekeeping (`cleanup_expired()`) is a
+  plain pg_cron SQL job (`urigod-cleanup`, 03:00 UTC), since it needs no app code.
+- **Why:** Free on every plan, minute-level scheduling, one place (the app) that sends SMS. No new
+  service or dependency.
+- **Trade-offs:** Reminders depend on the database reaching the app over the public internet; if
+  the app is down when a run fires, nothing is claimed and the next run 5 minutes later catches
+  up (as long as the booking hasn't started). Precision is 5 minutes. pg_net is fire-and-forget:
+  failures are visible only in `net._http_response` / app logs. Each environment needs its Vault
+  secrets set by hand (the job is a silent no-op until then).
+
+### D-26 Reminders are claimed before sending (at-most-once); no reminder for bookings made inside the reminder window (M5)
+
+- **Context:** The brief says one reminder per booking and never send twice; SMS cost must stay
+  minimal.
+- **Decision:** `claim_due_reminders()` sets `reminder_sent_at` atomically (`FOR UPDATE SKIP
+LOCKED`) **before** the app sends. A failed send is logged by the app and not retried. A booking
+  whose `created_at` is later than `start_at − reminder_before_min` gets no reminder.
+- **Why:** Claim-before-send makes duplicates impossible even with overlapping cron runs or a
+  retried HTTP call. A customer who booked 30 minutes ahead has just seen the confirmation page;
+  a reminder would only cost money.
+- **Trade-off:** A transient SMS-provider failure (or an app crash between claim and send) means
+  that booking gets no reminder. Accepted: a missed reminder is cheaper than a duplicate, and
+  failures are logged. Revisit with delivery monitoring when a real SMS provider is chosen.
+
+### D-27 Reminder SMS text in Latin transliteration, one GSM-7 SMS (M5)
+
+- **Context:** A single Georgian character switches an SMS to UCS-2 (70 characters per part), so
+  a Georgian reminder with a cancel link (73–109 characters) would be 2–3 billed SMS per booking.
+- **Decision (the user chose this):** Reminders are Latin: shop and service names are
+  transliterated (national system **without the ejective apostrophes**, so კ/ქ → k, წ/ც → ts),
+  fixed words are transliterated Georgian (`shekhseneba`, `Gaukmeba`), and everything is reduced
+  to the GSM-7 basic set (`src/core/reminders/text.ts`). Max 160 characters; the cancel URL is
+  never cut, names are shortened or dropped instead (docs/features/reminders.md).
+- **Why no apostrophes:** they cost characters and read as noise in an SMS; the words stay
+  recognizable to Georgian readers (Latin Georgian is common in SMS).
+- **Trade-off:** Less readable than Georgian script; long names get cut. Some homographs
+  (კ/ქ both k). No per-language text.
+
+### D-28 Reminder caps: platform block releases rows, shop block burns them (M5 security review)
+
+- **Context:** Claim-before-send (D-26) means a blocked reminder is already marked as sent. When the
+  platform cap (`sms:reminder:global:1d`, 5000/day) blocked, every shop's remaining reminders that
+  day were silently lost because of one bad actor or bug.
+- **Decision:** On a platform-cap block the run stops, and the claimed but unsent rows of that run
+  get `reminder_sent_at = null` again, so the next tick retries them (and alerts again while the
+  cap holds). On a per-shop block (500/day) the reminder is not sent and stays claimed (lost),
+  with an `ALERT:` log.
+- **Why:** The platform cap protects cost, not correctness, so innocent shops shouldn't lose
+  reminders to it. A shop over 500 a day is abnormal (likely abuse). Retrying its rows would only
+  re-alert every 5 minutes and charge the global bucket again.
+- **Trade-off:** The release is a second write after the claim. If it fails, those reminders are
+  lost (`ALERT`). The global bucket is checked first, so a shop-cap block still counts one global
+  hit.

@@ -13,6 +13,8 @@ order. **Never edit an applied migration. Add a new one.** After a schema change
 | `20261206000002_security_hardening.sql`  | `customer_sessions.shop_id`, stricter `shop_settings_valid()`, cutoff fallback in `cancel_booking_by_token()` (**current version**), per-customer cap in `create_booking()`                                                                             |
 | `20261207000001_dashboard.sql`           | `working_hours_no_overlap`, `set_working_hours()`, `set_staff_services()`, `bookings_status_guard` trigger, Storage bucket `media`                                                                                                                      |
 | `20261207000002_dashboard_hardening.sql` | M4 security review: `create_booking()` (**current version**), Georgian-mobile CHECKs on `bookings.customer_phone` / `customers.phone`, media-URL CHECKs on `shops.logo_url` / `staff.photo_url`, `bookings_status_guard()` always stamps `cancelled_at` |
+| `20261208000001_reminders.sql`           | M5: extensions `pg_cron` and `pg_net`, `claim_due_reminders()`, `cleanup_expired()`, `trigger_reminder_job()`, cron jobs `urigod-reminders` and `urigod-cleanup`                                                                                        |
+| `20261208000002_reminder_https.sql`      | M5 review: `trigger_reminder_job()` refuses non-https URLs (except local hosts)                                                                                                                                                                         |
 
 Conventions:
 
@@ -47,15 +49,15 @@ PATCH `logo_url` directly through PostgREST, and the value is rendered on the pu
 `settings` must pass `shop_settings_valid()`. All keys are required, and the function never
 returns null:
 
-| Key                   | Range     | Meaning                                                  |
-| --------------------- | --------- | -------------------------------------------------------- |
-| `slot_step`           | 15 or 30  | slot grid in minutes from local midnight                 |
-| `min_notice_min`      | 0–10080   | earliest bookable start = now + this                     |
-| `max_days_ahead`      | 1–90      | bookable days = today … today + n − 1                    |
-| `buffer_min`          | 0–120     | free minutes around every existing booking (online only) |
-| `cancel_cutoff_min`   | 0–10080   | online cancel allowed until start − this                 |
-| `reminder_before_min` | 0–2880    | when the reminder SMS goes out (Milestone 5)             |
-| `default_locale`      | `ka`/`en` | locale when no cookie is set                             |
+| Key                   | Range     | Meaning                                                                                         |
+| --------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `slot_step`           | 15 or 30  | slot grid in minutes from local midnight                                                        |
+| `min_notice_min`      | 0–10080   | earliest bookable start = now + this                                                            |
+| `max_days_ahead`      | 1–90      | bookable days = today … today + n − 1                                                           |
+| `buffer_min`          | 0–120     | free minutes around every existing booking (online only)                                        |
+| `cancel_cutoff_min`   | 0–10080   | online cancel allowed until start − this                                                        |
+| `reminder_before_min` | 0–2880    | reminder SMS goes out this many minutes before start; 0 = reminders off (`claim_due_reminders`) |
+| `default_locale`      | `ka`/`en` | locale when no cookie is set                                                                    |
 
 TS mirror: `src/lib/shop-settings.ts` (Zod `shopSettingsSchema`, used when reading a shop).
 
@@ -116,7 +118,7 @@ WITH =, weekday WITH =, tsrange(date '2000-01-01' + start_time, date '2000-01-01
 | `status`                        | `booked` / `done` / `cancelled` / `no_show`                                                                    |
 | `source`                        | `online` (customer) / `manual` (owner)                                                                         |
 | `cancel_token`                  | 48 hex chars (`gen_random_bytes(24)`), unique; used in `/c/{token}`                                            |
-| `reminder_sent_at`              | set by the reminder job (Milestone 5)                                                                          |
+| `reminder_sent_at`              | set only by `claim_due_reminders()` when the reminder is **claimed** (before the SMS is sent, at-most-once)    |
 | `cancelled_at`, `created_at`    | `cancelled_at` is set by the status guard trigger only                                                         |
 
 - **`bookings_no_overlap`**: `EXCLUDE USING gist (staff_id WITH =, tstzrange(start_at, end_at,
@@ -139,8 +141,11 @@ WITH =, weekday WITH =, tsrange(date '2000-01-01' + start_time, date '2000-01-01
   - TS mirror of the rules: `src/core/booking/status.ts`.
 - Bookings are never deleted. They are cancelled.
 - Indexes: `(shop_id, start_at)`, `(staff_id, start_at)`, `(customer_id)`, and a partial
-  `bookings_reminder_due_idx (start_at) WHERE status='booked' AND reminder_sent_at IS NULL` for
-  Milestone 5.
+  `bookings_reminder_due_idx (start_at) WHERE status='booked' AND reminder_sent_at IS NULL`, used
+  by `claim_due_reminders()` (range `start_at > now() AND start_at <= now() + 2880 min`; verified
+  with `EXPLAIN`).
+- Updating `reminder_sent_at` does not fire `bookings_status_guard` (it only fires on `status` /
+  `cancelled_at`), and owners have no column grant on it.
 
 ### Server-only tables (no grants to anon or authenticated)
 
@@ -151,8 +156,7 @@ last_used_at)`. `token_hash` = sha256 hex of the cookie token. Sessions are **bo
   shop**: a cookie replayed on another shop's host isn't accepted.
 - `rate_limits(key, window_start, count)`: fixed-window counters.
 
-These tables are never cleaned up yet. Cleanup is planned with pg_cron in Milestone 5 (see
-roadmap).
+They are cleaned up daily by `cleanup_expired()` (cron job `urigod-cleanup`, see Scheduled jobs).
 
 ## Access control (RLS)
 
@@ -278,9 +282,112 @@ Service-role only.
 Service-role only. It upserts the counter for the window `floor(epoch/window)*window` and returns
 `count <= max`. Rules are in `src/server/rate-limit-rules.ts` (see security.md).
 
+### `claim_due_reminders(p_limit int default 100) → table(...)`
+
+SECURITY DEFINER, `language sql`, `search_path = ''`. **Execute: `service_role` only** (anon 401,
+authenticated 403). Called by the app's reminder cron route. Returns one row per claimed booking:
+
+| Column               | Type          | Notes                                                        |
+| -------------------- | ------------- | ------------------------------------------------------------ |
+| `booking_id`         | `uuid`        |                                                              |
+| `shop_id`            | `uuid`        |                                                              |
+| `shop_name`          | `text`        |                                                              |
+| `shop_slug`          | `text`        | build the link from `shop_custom_domain` or the slug         |
+| `shop_custom_domain` | `text`        | **nullable** (the generated TS type says `string`; it isn't) |
+| `start_at`           | `timestamptz` | UTC; format in `Asia/Tbilisi`                                |
+| `service_name`       | `text`        |                                                              |
+| `staff_name`         | `text`        |                                                              |
+| `customer_phone`     | `text`        | always `^\+9955[0-9]{8}$`                                    |
+| `cancel_token`       | `text`        | 48 hex; cancel link `/c/{token}` on the shop's host          |
+
+- **Due** = `status = 'booked'` and `reminder_sent_at is null` and `customer_phone ~
+'^\+9955[0-9]{8}$'` and the shop is `active` and `settings.reminder_before_min > 0` (0 = off)
+  and `start_at > now()` and `start_at − reminder_before <= now()` and **`created_at <= start_at −
+reminder_before`** (a booking made inside the reminder window gets no reminder: the customer has
+  just booked; saves SMS). Ordered by `start_at, id`.
+- `p_limit` is clamped to 1…500 (null → 100).
+- **Atomic claim, at-most-once:** candidates are selected `FOR UPDATE OF b SKIP LOCKED`, then
+  `reminder_sent_at = now()` is set in the same statement and the joined data returned. A second
+  call returns nothing for those rows; two concurrent callers never get the same row (a row
+  locked by another transaction, e.g. an owner editing it, is skipped and picked up by the next
+  run if still due). The claim happens **before** the SMS is sent: if the send fails, the app
+  logs it and the booking is not retried (D-26). Bookings whose window passes while the job is
+  down are simply not reminded once they start.
+- No errors are raised. Empty result = nothing due.
+
+### `cleanup_expired() → jsonb`
+
+SECURITY DEFINER, plpgsql, `search_path = ''`. Execute: `service_role` (and `postgres`, the owner,
+which pg_cron uses). Deletes:
+
+- `otp_codes` with `created_at < now() − 1 day` (codes live 5 minutes; a day of history is kept
+  for abuse review);
+- `rate_limits` with `window_start < now() − 2 days` (the longest window is 1 day, so live
+  counters are never touched);
+- `customer_sessions` with `expires_at < now()`.
+
+Returns `{"otp_codes": n, "rate_limits": n, "customer_sessions": n}`.
+
+### `trigger_reminder_job() → bigint`
+
+SECURITY DEFINER, plpgsql, `search_path = ''`. **No API role can execute it** (anon, authenticated
+and service_role all get 42501); only `postgres` (owner, pg_cron). Reads the Vault secrets
+`reminder_job_url` and `reminder_job_secret` from `vault.decrypted_secrets`. If either is missing
+or empty it does nothing and returns null. Since `20261208000002_reminder_https.sql` it also
+refuses (warning `ALERT: reminder_job_url must use https://`, returns null) any URL that isn't
+`https://`, except `http://localhost`, `http://127.0.0.1` and `http://host.docker.internal`
+(local development), so the bearer secret never travels in cleartext. Otherwise it queues
+`net.http_post(url, body '{}', headers {"Content-Type": "application/json", "Authorization":
+"Bearer <secret>"}, timeout_milliseconds 30000)` and returns the pg_net request id. The request is
+sent asynchronously by the pg_net worker after commit; responses are in `net._http_response`
+(pg_net keeps them about 6 hours). Nothing retries a failed call; the next run 5 minutes later
+claims whatever is due by then.
+
 ### `shop_settings_valid(jsonb)`, `has_shop_access(uuid)`, `is_platform_admin()`
 
 These are described above.
+
+## Scheduled jobs (pg_cron + pg_net)
+
+`20261208000001_reminders.sql` runs `create extension if not exists pg_cron` (lands in
+`pg_catalog`, job tables in schema `cron`) and `create extension if not exists pg_net with schema
+extensions` (its functions are always in schema `net`). Both are bundled with the Supabase CLI
+local stack and hosted Supabase. Jobs are (re)created idempotently: `cron.unschedule` by name, then
+`cron.schedule`. They run as `postgres`.
+
+| Job (`cron.job.jobname`) | Schedule (UTC)                | Command                                |
+| ------------------------ | ----------------------------- | -------------------------------------- |
+| `urigod-reminders`       | `*/5 * * * *` (every 5 min)   | `select public.trigger_reminder_job()` |
+| `urigod-cleanup`         | `0 3 * * *` (03:00 UTC daily) | `select public.cleanup_expired()`      |
+
+Flow: pg_cron → `trigger_reminder_job()` → pg_net POST to the app route (URL from Vault) with
+`Authorization: Bearer <reminder_job_secret>` → the route checks the bearer against `CRON_SECRET`,
+calls `claim_due_reminders()` with the service role and sends the SMS (see D-25).
+
+Inspect: `select * from cron.job;`, `select * from cron.job_run_details order by runid desc;`,
+`select * from net._http_response order by id desc;`.
+
+### Vault secrets
+
+No secret is in a migration. `trigger_reminder_job()` reads:
+
+| Name                  | Value                                                                             |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `reminder_job_url`    | full URL of the app's cron route, e.g. `https://app.urigod.ge/api/cron/reminders` |
+| `reminder_job_secret` | bearer token; must equal the app's `CRON_SECRET` env var                          |
+
+Production setup (SQL editor, as `postgres`), once per project:
+
+```sql
+select vault.create_secret('https://<app host>/api/cron/reminders', 'reminder_job_url', 'URL pg_cron POSTs to for reminder SMS');
+select vault.create_secret('<same value as CRON_SECRET>', 'reminder_job_secret', 'Bearer token for the reminder cron route');
+-- rotate / change later:
+select vault.update_secret((select id from vault.secrets where name = 'reminder_job_secret'), '<new value>');
+```
+
+Until both secrets exist the reminder job is a no-op (no error). When rotating the secret, update
+Vault and `CRON_SECRET` together; calls in between get rejected by the app (no reminder is lost
+because nothing is claimed before the route authorises the call).
 
 ## Seed (`supabase/seed.sql`)
 
@@ -316,3 +423,12 @@ These are described above.
   `reauthentication_token`) are set to `''`: GoTrue fails to load a user whose token columns are
   null. Sign in at `http://app.localhost:3000/login`, or
   `POST /auth/v1/token?grant_type=password` with the publishable key.
+- **Reminder job Vault secrets (local only, test values):** `reminder_job_url` =
+  `http://host.docker.internal:3000/api/cron/reminders` (the DB container reaching the Next dev
+  server on the host) and `reminder_job_secret` = `local-dev-reminder-secret-0123456789abcdef`
+  (same value as `CRON_SECRET` in `.env.local`). Upserted by name (`vault.create_secret` /
+  `vault.update_secret`) so a re-run doesn't fail. With the dev server running, reminders fire
+  every 5 minutes locally; without it the pg_net call just fails ("Could not connect to server" in
+  `net._http_response`). Seed bookings are created at seed time and start ≥ tomorrow, so with the
+  demo shop's 120-minute reminder they become due the day they happen (if `db:reset` ran ≥ 2 h
+  before).
