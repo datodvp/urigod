@@ -139,7 +139,8 @@
       "hidePassword": "Hide",
       "submit": "Sign in",
       "submitting": "Signing in…",
-      "missingFields": "Please enter your email and password."
+      "missingFields": "Please enter your email and password.",
+      "linkInvalid": "This link was already used or has expired. Ask Urigod for a new one."
     },
     "common": {
       "back": "Back",
@@ -395,10 +396,208 @@
       "signedInAs": "Signed in as {email}",
       "language": "Dashboard language",
       "signOut": "Sign out"
+    },
+    "confirmLink": {
+      "metaTitle": "Urigod account",
+      "inviteTitle": "Set up your Urigod account",
+      "inviteText": "You've been invited to manage your shop on Urigod. Continue to choose your password.",
+      "recoveryTitle": "Reset your password",
+      "recoveryText": "Continue to choose a new password for your shop dashboard.",
+      "continue": "Continue",
+      "continuing": "Opening…"
+    },
+    "setPassword": {
+      "metaTitle": "Choose a password",
+      "title": "Choose a password",
+      "subtitle": "For the {shop} dashboard. You'll sign in with your email and this password.",
+      "password": "New password",
+      "repeat": "Repeat password",
+      "show": "Show",
+      "hide": "Hide",
+      "hint": "At least {min} characters.",
+      "tooShort": "Use at least {min} characters.",
+      "tooLong": "This password is too long. Use a shorter one.",
+      "mismatch": "The passwords don't match.",
+      "weak": "This password is too weak. Use at least {min} characters and mix letters and digits.",
+      "submit": "Save password",
+      "submitting": "Saving…",
+      "linkRequired": "For security, a password can only be set within 15 minutes of opening an invite or reset link. Ask Urigod for a new link."
     }
   },
   "admin": {
-    "title": "Admin",
-    "comingSoon": "The admin panel is on its way."
+    "title": "Urigod admin",
+    "signOut": "Sign out",
+    "nav": {
+      "label": "Admin navigation",
+      "shops": "Shops"
+    },
+    "login": {
+      "metaTitle": "Admin sign-in",
+      "title": "Sign in",
+      "subtitle": "Platform administration"
+    },
+    "common": {
+      "cancel": "Cancel",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copy manually",
+      "loading": "Loading…",
+      "pageError": "This page couldn't be loaded. Please try again.",
+      "retry": "Try again",
+      "notFoundTitle": "Not found",
+      "notFoundText": "This shop doesn't exist.",
+      "toShops": "Back to shops"
+    },
+    "errors": {
+      "unauthorized": "Your session has expired. Please sign in again.",
+      "invalid_input": "Please check what you entered and try again.",
+      "not_found": "Not found. It may have changed — please refresh the page.",
+      "unknown": "Something went wrong. Please try again.",
+      "network": "Couldn't connect. Check your internet connection and try again.",
+      "invalid_credentials": "Wrong email or password.",
+      "rate_limited": "Too many attempts. Please try again in a little while.",
+      "not_admin": "This account is not a platform admin.",
+      "slug_taken": "This address is already used by another shop.",
+      "slug_reserved": "This address is reserved. Choose another.",
+      "already_owner": "This person is already an owner of this shop.",
+      "last_owner": "The last owner can't be removed. Invite another owner first.",
+      "invalid_domain": "That isn't a usable domain. Enter e.g. madmen.ge (not an urigod.ge address or an IP).",
+      "domain_taken": "This domain is already used by another shop or hosting project.",
+      "provider_unavailable": "Domain management isn't configured (hosting token or project). Check the server settings.",
+      "provider_error": "The hosting provider didn't respond. Please try again in a minute.",
+      "not_allowed": "This is a platform admin account. Admin accounts can't be shop owners.",
+      "owner_of_other_shop": "This person already owns another shop. An owner can have only one shop for now."
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "domainStatus": {
+      "pending": "Pending",
+      "verified": "Verified",
+      "misconfigured": "Misconfigured"
+    },
+    "shops": {
+      "title": "Shops",
+      "new": "New shop",
+      "filterLabel": "Filter by status",
+      "filter": {
+        "all": "All",
+        "active": "Active",
+        "inactive": "Inactive"
+      },
+      "search": "Search",
+      "searchPlaceholder": "Search by name, address or domain",
+      "emptyAll": "No shops yet. Create the first one with “New shop”.",
+      "emptyFiltered": "No shops match this filter or search.",
+      "noOwners": "No owner",
+      "bookingsLine": "Bookings: {total} total · {last30} in 30 days · {upcoming} upcoming",
+      "colShop": "Shop",
+      "colSite": "Booking site",
+      "colDomain": "Custom domain",
+      "colOwners": "Owners",
+      "colTotal": "Total",
+      "col30": "30 days",
+      "colUpcoming": "Upcoming"
+    },
+    "create": {
+      "title": "New shop",
+      "name": "Shop name",
+      "nameRequired": "Enter the shop name.",
+      "slug": "Address (slug)",
+      "slugHint": "Lowercase Latin letters, digits and dashes. It becomes the booking site address:",
+      "slugRequired": "Enter an address.",
+      "slugInvalid": "Use only a–z, 0–9 and dashes (up to 40), not starting or ending with a dash.",
+      "slugReserved": "This address is reserved. Choose another.",
+      "ownerEmail": "Owner email (optional)",
+      "ownerEmailHint": "We'll make a one-time sign-in link for the owner. No email is sent.",
+      "emailInvalid": "That email doesn't look right.",
+      "submit": "Create shop",
+      "submitting": "Creating…"
+    },
+    "detail": {
+      "status": "Status",
+      "inactiveNote": "Inactive: the booking site shows “not found” and no reminders are sent. All data is kept.",
+      "bookingSite": "Booking site",
+      "slugUrl": "Slug address",
+      "slug": "Slug",
+      "created": "Created",
+      "bookings": "Bookings",
+      "bookingsCounts": "{total} total · {last30} in 30 days · {upcoming} upcoming"
+    },
+    "statusControl": {
+      "deactivate": "Deactivate",
+      "activate": "Activate",
+      "deactivateTitle": "Deactivate this shop?",
+      "deactivateConfirm": "Deactivate",
+      "effectSite": "The booking site will show “not found”; customers can't book.",
+      "effectReminders": "No reminder SMS will be sent.",
+      "effectDashboard": "The owner can still sign in and sees a notice.",
+      "effectKept": "Nothing is deleted: bookings, services and staff are kept. You can activate it again.",
+      "activateTitle": "Activate this shop?",
+      "activateText": "The booking site goes live again and reminders resume.",
+      "activateConfirm": "Activate"
+    },
+    "owners": {
+      "title": "Owners",
+      "empty": "No owners yet. Invite one below.",
+      "invitedPending": "Invited – password not set",
+      "lastSignIn": "Last sign-in: {at}",
+      "neverSignedIn": "Never signed in",
+      "accessLink": "Access link",
+      "remove": "Remove",
+      "lastOwnerHint": "The only owner can't be removed. Invite another owner first.",
+      "inviteLabel": "Invite an owner by email",
+      "inviteHint": "You'll get a one-time link to send yourself. No email is sent.",
+      "invite": "Invite",
+      "emailInvalid": "That email doesn't look right.",
+      "createInviteFailed": "The shop was created, but the owner invite failed. Invite the owner again below.",
+      "removeTitle": "Remove this owner?",
+      "removeText": "{email} will lose access to this shop's dashboard. Their account stays and can be invited again.",
+      "removeConfirm": "Remove owner"
+    },
+    "invite": {
+      "inviteTitle": "Invite link",
+      "recoveryTitle": "Password reset link",
+      "linkLabel": "One-time link",
+      "copyLink": "Copy link",
+      "expires": "Works until {at}.",
+      "guideSend": "Send it yourself as plain text (WhatsApp, SMS or email). Nobody else gets it.",
+      "guideSingleUse": "It works once and for 24 hours. A new link replaces the old one.",
+      "guidePreview": "If the owner sees “link used or expired”, make a new one with “Access link”.",
+      "noLinkNeeded": "Added as owner. This account already has a password, so they can sign in right away.",
+      "close": "Close"
+    },
+    "domain": {
+      "title": "Custom domain",
+      "intro": "Optional: the shop's own domain (e.g. madmen.ge) instead of the urigod.ge address.",
+      "inputLabel": "Domain",
+      "inputHint": "Without https:// or www. HTTPS is set up automatically.",
+      "inputMissing": "Enter a domain.",
+      "save": "Add domain",
+      "explain": {
+        "pending": "Waiting for DNS. Until it's verified, links use the urigod.ge address.",
+        "verified": "Working. Booking site links use this domain.",
+        "misconfigured": "It worked before, but the DNS has changed. Links use the urigod.ge address until it's fixed."
+      },
+      "checkedAt": "Last checked: {at}",
+      "providerMessage": "Hosting message",
+      "step1": "Sign in where the domain was bought (the registrar) and open its DNS settings.",
+      "step2": "Add the records below exactly as shown (replace existing A/CNAME records with the same name).",
+      "step3": "Come back and press “Check again”.",
+      "propagation": "DNS changes can take from a few minutes up to 48 hours.",
+      "colType": "Type",
+      "colName": "Name",
+      "colValue": "Value",
+      "copyName": "Copy name",
+      "copyValue": "Copy value",
+      "checkAgain": "Check again",
+      "checking": "Checking…",
+      "checked": "Checked",
+      "remove": "Remove domain",
+      "removeTitle": "Remove {domain}?",
+      "removeText": "The booking site stays available at {url}. Also delete the DNS records at the registrar.",
+      "removeConfirm": "Remove domain"
+    }
   }
 }

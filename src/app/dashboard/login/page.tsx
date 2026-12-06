@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { LocaleSwitcher } from "@/components/LocaleSwitcher";
+import { signInAction } from "@/app/dashboard/actions/auth";
+import { Alert } from "@/components/booking/ui";
+import { AuthScreen } from "@/components/dashboard/AuthScreen";
 import { LoginForm } from "@/components/dashboard/LoginForm";
 import { getOwner } from "@/server/dashboard/owner";
 
@@ -10,24 +12,20 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("metaTitle") };
 }
 
-/** Owner sign-in. Signed-in owners go straight to the calendar. */
-export default async function LoginPage() {
+/**
+ * Owner sign-in. Signed-in owners go straight to the calendar.
+ * ?error=link_invalid: an invite / reset link was used, expired or malformed
+ * (from /auth/confirm or /set-password).
+ */
+export default async function LoginPage({ searchParams }: PageProps<"/dashboard/login">) {
   if (await getOwner()) redirect("/");
+  const { error } = await searchParams;
   const t = await getTranslations("dashboard.login");
 
   return (
-    <div className="flex flex-1 flex-col">
-      <header className="flex items-center justify-between p-3">
-        <span className="px-1 text-lg font-bold tracking-tight">Urigod</span>
-        <LocaleSwitcher size="lg" />
-      </header>
-      <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 p-4 pb-16">
-        <div>
-          <h1 className="text-2xl font-semibold">{t("title")}</h1>
-          <p className="mt-1 text-neutral-600">{t("subtitle")}</p>
-        </div>
-        <LoginForm />
-      </main>
-    </div>
+    <AuthScreen title={t("title")} subtitle={t("subtitle")}>
+      {error === "link_invalid" && <Alert tone="info">{t("linkInvalid")}</Alert>}
+      <LoginForm signIn={signInAction} />
+    </AuthScreen>
   );
 }

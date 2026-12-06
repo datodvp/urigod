@@ -64,8 +64,11 @@ export function useAction() {
   return { run, pending, error, success, reset, setError };
 }
 
-/** Error code → friendly text from `dashboard.errors` (unknown codes → generic text). */
-export function useErrorText() {
-  const t = useTranslations("dashboard.errors");
+/** Namespaces with an error-code → text map (each has an "unknown" key). */
+export type ErrorNamespace = "dashboard.errors" | "admin.errors";
+
+/** Error code → friendly text from `dashboard.errors` or `admin.errors` (unknown codes → generic text). */
+export function useErrorText(namespace: ErrorNamespace = "dashboard.errors") {
+  const t = useTranslations(namespace);
   return (code: string) => (t.has(code) ? t(code) : t("unknown"));
 }

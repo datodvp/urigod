@@ -11,7 +11,7 @@ a row in `public.shops`. A shop is reached by host:
 | `{slug}.{ROOT_DOMAIN}` (e.g. `madmen.urigod.ge`, locally `demo.localhost`) | that shop's booking site           | `/s/[host]/…`  |
 | a custom domain (e.g. `madmen.ge`, `www.` stripped)                        | that shop's booking site           | `/s/[host]/…`  |
 | `app.{ROOT_DOMAIN}`                                                        | shop owner dashboard (Milestone 4) | `/dashboard/…` |
-| `admin.{ROOT_DOMAIN}`                                                      | super admin (Milestone 6)          | `/admin/…`     |
+| `admin.{ROOT_DOMAIN}`                                                      | super admin                        | `/admin/…`     |
 | `{ROOT_DOMAIN}`, `www.{ROOT_DOMAIN}`                                       | placeholder landing page           | `/landing/…`   |
 
 `ROOT_DOMAIN` is an env var: `localhost` locally, `urigod.ge` in production.
@@ -42,10 +42,20 @@ a row in `public.shops`. A shop is reached by host:
    run → log + `"unknown"` on unexpected errors → `revalidatePath("/dashboard", "layout")`). The
    shop comes from the owner's `shop_members` row, never from the client. Contract:
    `src/lib/dashboard-contract.ts`; details: `docs/features/shop-dashboard.md`.
-5. **Route handlers (`src/app/api/…`)** are reached on any host (the proxy matcher skips
+5. **Super admin (`admin.` host → `/admin/…`)**: pages call `requirePlatformAdmin()` and the
+   loaders in `src/server/admin/`; Server Actions in `src/app/admin/actions/*.ts` run through
+   `adminAction()` (admin host + verified JWT + `platform_admins` row → Zod → run → log +
+   `"unknown"` → `revalidatePath("/admin", "layout")`). After that check the admin layer uses
+   `adminDb()` across shops (D-30) and looks up every shop / owner id from the client first.
+   Custom domains go through the `DomainProvider` interface (`src/server/domains/`: Vercel REST
+   API in production, a local simulation in development). Contract: `src/lib/admin-contract.ts`;
+   details: `docs/features/super-admin.md`.
+6. **Route handlers (`src/app/api/…`)** are reached on any host (the proxy matcher skips
    `api/`), so they must authenticate themselves. The only one is
    `POST /api/cron/reminders` (bearer `CRON_SECRET`, called by pg_cron via pg_net every 5 min;
-   see `docs/features/reminders.md`). Everything user-facing still uses Server Actions.
+   see `docs/features/reminders.md`; after the reminders the same tick re-checks up to 3 stale
+   custom domains, `refreshStaleDomains`, docs/features/super-admin.md). Everything user-facing
+   uses pages and Server Actions (the invite-link confirm step is a page + `confirmLinkAction`).
 
 ## Layers (enforced by convention and ESLint)
 
@@ -59,10 +69,14 @@ src/core/      Pure business logic. No Next/React/Supabase/I/O; `now` is passed 
                               and overlap check
 src/server/    Server-only layer (every file starts with `import "server-only"`):
                env, Supabase clients, data loading, DB writes, OTP, sessions, rate limits, SMS.
-               dashboard/     owner auth, page loaders, mutations, upload checks (Milestone 4)
+               dashboard/     owner auth, page loaders, mutations, upload checks (Milestone 4),
+                              site-url.ts (shopSiteUrl, dashboardAppUrl), password.ts (links)
+               admin/         super admin auth, loaders, shops, owners/invite links, domains (M6)
+               domains/       DomainProvider: vercel.ts (REST via fetch), local.ts (simulation)
 src/lib/       Pure helpers usable on client and server: hosts.ts, phone.ts, shop-settings.ts,
-               booking-contract.ts, dashboard-contract.ts (types shared by Server Actions and
-               client components).
+               slug.ts (reserved slugs), domain.ts (custom domain normalization, DNS records),
+               booking-contract.ts, dashboard-contract.ts, admin-contract.ts (types shared by
+               Server Actions and client components).
 src/app/       Routes. Thin: pages load via src/server, client components call Server Actions.
 src/components/ UI components (booking/ = customer flow; LocaleSwitcher).
 src/i18n/      next-intl config. messages/ka.json, messages/en.json hold all UI text.
@@ -78,6 +92,9 @@ backend later.
 
 - `adminDb()` (`admin.ts`): service-role key, **bypasses RLS**. Used for public booking pages and
   server-side writes. **Every query must be filtered by a shop id the server resolved itself.**
+  The super admin layer is the one cross-shop user: it runs only after `getPlatformAdmin()`, and
+  shop ids from the client are looked up before use. It also uses `adminDb().auth.admin`
+  (`generateLink`, `getUserById`) for owner invites.
 - `userDb()` (`server.ts`): `@supabase/ssr` client acting as the signed-in owner; RLS applies. Used
   by every dashboard loader and mutation, always **also** filtered by the owner's shop id. In
   Server Components its cookie writes are dropped (the proxy refreshes first); in Server Actions
@@ -94,7 +111,11 @@ Zod-validated on first use: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PU
 `SMS_PROVIDER`, `CRON_SECRET` (bearer of `/api/cron/reminders`; the schema accepts any string so a typo can't
 break the site, and the route answers 503 when it is unset, shorter than 32 chars, or the local value
 in production) and `APP_PORT` (development only, default 3000, garbage → 3000: port used in shop
-links built without a request, i.e. reminder cancel links). Rule: optional feature variables must
+links built without a request, i.e. reminder cancel links, and the fallback port of the dashboard URL in
+invite links), plus `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` (custom domains; blank =
+unset; without token + project the domain actions answer `provider_unavailable` in production and
+use the local simulation in development, `src/server/domains/index.ts`) and `PLATFORM_DOMAINS`
+(comma-separated extra domains no shop may use as a custom domain; garbage → empty list). Rule: optional feature variables must
 not fail the schema; the feature checks them itself. `SUPABASE_DB_URL` is only used by scripts. Template: `.env.example`. The local
 values live in `.env.local`, which is gitignored.
 

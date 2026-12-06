@@ -4,17 +4,19 @@ Postgres 17 on Supabase. Everything is defined in `supabase/migrations/` and app
 order. **Never edit an applied migration. Add a new one.** After a schema change, run
 `npm run db:reset` and then `npm run db:types` (regenerates `src/server/db/database.types.ts`).
 
-| Migration                                | Contents                                                                                                                                                                                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `20261205000001_schema.sql`              | Extensions (`btree_gist`, `pgcrypto` in schema `extensions`), all tables, `shop_settings_valid()`, indexes, `bookings_no_overlap`                                                                                                                       |
-| `20261205000002_rls.sql`                 | Revokes all anon grants, `has_shop_access()`, `is_platform_admin()`, RLS policies, column grants                                                                                                                                                        |
-| `20261205000003_booking_functions.sql`   | First `create_booking()`, `rate_limit_hit()`                                                                                                                                                                                                            |
-| `20261206000001_otp_and_cancel.sql`      | `otp_verify()`, first `cancel_booking_by_token()`                                                                                                                                                                                                       |
-| `20261206000002_security_hardening.sql`  | `customer_sessions.shop_id`, stricter `shop_settings_valid()`, cutoff fallback in `cancel_booking_by_token()` (**current version**), per-customer cap in `create_booking()`                                                                             |
-| `20261207000001_dashboard.sql`           | `working_hours_no_overlap`, `set_working_hours()`, `set_staff_services()`, `bookings_status_guard` trigger, Storage bucket `media`                                                                                                                      |
-| `20261207000002_dashboard_hardening.sql` | M4 security review: `create_booking()` (**current version**), Georgian-mobile CHECKs on `bookings.customer_phone` / `customers.phone`, media-URL CHECKs on `shops.logo_url` / `staff.photo_url`, `bookings_status_guard()` always stamps `cancelled_at` |
-| `20261208000001_reminders.sql`           | M5: extensions `pg_cron` and `pg_net`, `claim_due_reminders()`, `cleanup_expired()`, `trigger_reminder_job()`, cron jobs `urigod-reminders` and `urigod-cleanup`                                                                                        |
-| `20261208000002_reminder_https.sql`      | M5 review: `trigger_reminder_job()` refuses non-https URLs (except local hosts)                                                                                                                                                                         |
+| Migration                                | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261205000001_schema.sql`              | Extensions (`btree_gist`, `pgcrypto` in schema `extensions`), all tables, `shop_settings_valid()`, indexes, `bookings_no_overlap`                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `20261205000002_rls.sql`                 | Revokes all anon grants, `has_shop_access()`, `is_platform_admin()`, RLS policies, column grants                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `20261205000003_booking_functions.sql`   | First `create_booking()`, `rate_limit_hit()`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `20261206000001_otp_and_cancel.sql`      | `otp_verify()`, first `cancel_booking_by_token()`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `20261206000002_security_hardening.sql`  | `customer_sessions.shop_id`, stricter `shop_settings_valid()`, cutoff fallback in `cancel_booking_by_token()` (**current version**), per-customer cap in `create_booking()`                                                                                                                                                                                                                                                                                                                                                                   |
+| `20261207000001_dashboard.sql`           | `working_hours_no_overlap`, `set_working_hours()`, `set_staff_services()`, `bookings_status_guard` trigger, Storage bucket `media`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `20261207000002_dashboard_hardening.sql` | M4 security review: `create_booking()` (**current version**), Georgian-mobile CHECKs on `bookings.customer_phone` / `customers.phone`, media-URL CHECKs on `shops.logo_url` / `staff.photo_url`, `bookings_status_guard()` always stamps `cancelled_at`                                                                                                                                                                                                                                                                                       |
+| `20261208000001_reminders.sql`           | M5: extensions `pg_cron` and `pg_net`, first `claim_due_reminders()`, `cleanup_expired()`, `trigger_reminder_job()`, cron jobs `urigod-reminders` and `urigod-cleanup`                                                                                                                                                                                                                                                                                                                                                                        |
+| `20261208000002_reminder_https.sql`      | M5 review: `trigger_reminder_job()` refuses non-https URLs (except local hosts)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `20261209000001_admin.sql`               | M6: `is_reserved_slug()` + CHECK `shops_slug_not_reserved`; `shops.custom_domain_status/_checked_at/_message` + domain shape/status CHECKs; `admin_shop_overview()`, `admin_shop_owners()` (service_role only); owner column grant on `shops` restated; first verified-only `claim_due_reminders()`; `shop_settings_valid()` EXECUTE revoked from public/anon                                                                                                                                                                                 |
+| `20261209000002_admin_hardening.sql`     | M6 review: `TRUNCATE/TRIGGER/REFERENCES` revoked from authenticated/anon on all public tables; `postgres` default privileges in `public` grant nothing to anon/authenticated (tables, sequences) and no `EXECUTE` to public/anon/authenticated; triggers `shop_members_not_platform_admin` / `platform_admins_not_shop_member`; `admin_remove_owner()`, `admin_user_by_email()` (service_role only); `claim_due_reminders()` (**current version**, verified + checked within 3 days); `is_reserved_slug()` (**current version**, longer list) |
 
 Conventions:
 
@@ -35,8 +37,35 @@ Conventions:
 
 ### `shops`
 
-`id, name, slug (unique, lowercase a-z0-9-, max 40), logo_url, address, phone, custom_domain
-(unique, lowercase), status ('active'|'inactive'), settings jsonb, created_at`.
+`id, name, slug (unique, lowercase a-z0-9-, max 40, not reserved), logo_url, address, phone,
+custom_domain (unique, lowercase hostname), custom_domain_status, custom_domain_checked_at,
+custom_domain_message, status ('active'|'inactive'), settings jsonb, created_at`.
+
+**Slug** (`20261205000001` + `20261209000001_admin.sql`): `^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`
+and CHECK `shops_slug_not_reserved` = `not public.is_reserved_slug(slug)`. Reserved (subdomains
+the platform keeps; current list from `20261209000002_admin_hardening.sql`): `app, admin, www,
+www1, api, mail, email, webmail, smtp, mx, ns, ns1, ns2, ftp, m, static, assets, cdn, status,
+help, support, docs, blog, dashboard, login, auth, billing, vercel, root, test, dev, staging`
+(32). The list lives only in
+`public.is_reserved_slug(text)` in SQL; the TS side (admin create-shop validation, error
+`slug_reserved`) must mirror it exactly. Changing the list = a new migration that replaces the
+function **and** the TS mirror; existing rows are re-checked only when updated, so check for
+conflicts first (`select slug from shops where public.is_reserved_slug(slug)`).
+
+**Custom domain** (all admin-only; owners have no column grant):
+
+| Column / CHECK                                                   | Rule                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `custom_domain` (`shops_custom_domain_check`, `…_shape`, unique) | null, or lowercase, ≤ 253 chars, `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$` (labels ≤ 63, no edge dashes, at least one dot, TLD starts with a letter so IPs fail), no leading `www.` |
+| `custom_domain_status` (`…_status_valid`, `…_status_present`)    | `pending` / `verified` / `misconfigured`; **null iff `custom_domain` is null** (`(custom_domain is null) = (custom_domain_status is null)`)                                                                          |
+| `custom_domain_checked_at timestamptz`                           | when the hosting provider was last asked; free (not tied to the domain by a CHECK, the server clears it with the domain)                                                                                             |
+| `custom_domain_message text` (`shops_custom_domain_message_len`) | provider hint for the admin, English, ≤ 300 chars; not tied to the domain by a CHECK                                                                                                                                 |
+
+The DB does not know `ROOT_DOMAIN`, so "not urigod.ge or a subdomain of it", `localhost` etc. are
+rejected only in TS (`setCustomDomainAction`, contract `src/lib/admin-contract.ts`). The apex is
+stored; `www.<domain>` is added at the provider and redirects to it, which is why a stored
+`www.` prefix is refused. Host resolution matches `custom_domain` regardless of status; links in
+SMS and the admin use it only when `verified`.
 
 `logo_url` (CHECK `shops_logo_url_media`) is null or matches
 `'^https?://[^/?#]+/storage/v1/object/public/media/' || id || '/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.webp$'`:
@@ -66,9 +95,25 @@ TS mirror: `src/lib/shop-settings.ts` (Zod `shopSettingsSchema`, used when readi
 - `shop_members(user_id → auth.users, shop_id, role 'owner'|'staff')`. Only `owner` is used in
   v1, and staff logins are out of scope.
 - `platform_admins(user_id)` lists the super admins.
-- Rows in both tables are created with the service role (there's no UI yet). Locally, the seed
-  creates the demo owner (see Seed). Owner signup is
-  disabled in `supabase/config.jsonc`.
+- Rows in both tables are written with the service role only: `shop_members` by the super admin
+  UI (invite / remove owner, Milestone 6), `platform_admins` by hand (SQL editor; there is no UI to
+  add admins on purpose). Locally, the seed creates the demo owner and the platform admin (see
+  Seed). Owner signup is disabled in `supabase/config.jsonc`; owners are created by the admin via
+  GoTrue `generateLink` (D-29).
+- Neither table has policies for platform admins, and no table has admin RLS policies: the admin
+  server checks `platform_admins` for the signed-in user and then uses the service role (D-30).
+- **The two sets are disjoint** (`20261209000002_admin_hardening.sql`, every role incl.
+  service_role): trigger `shop_members_not_platform_admin` (`BEFORE INSERT OR UPDATE` on
+  `shop_members`, function `public.shop_members_not_platform_admin()`) raises P0001
+  `platform_admin_not_allowed` if `new.user_id` is in `platform_admins`; trigger
+  `platform_admins_not_shop_member` (`BEFORE INSERT OR UPDATE` on `platform_admins`, function
+  `public.platform_admins_not_shop_member()`) raises P0001 `shop_member_not_allowed` if the user
+  has any `shop_members` row (any role). Both functions are SECURITY DEFINER, `search_path = ''`,
+  take `pg_advisory_xact_lock(hashtextextended('urigod:user-role:' || user_id, 0))` before the
+  check (so concurrent inserts for one user serialise), and have no EXECUTE for
+  public/anon/authenticated. Why: an admin account that is also an owner could have its password
+  reset through the owner invite/recovery flows, so a hijacked admin session could take over the
+  admin login. To turn an owner into an admin (or back), delete the other row first.
 
 ### `staff`, `services`, `staff_services`, `working_hours`, `time_off`
 
@@ -160,8 +205,33 @@ They are cleaned up daily by `cleanup_expired()` (cron job `urigod-cleanup`, see
 
 ## Access control (RLS)
 
-- **anon has no grants** on any table or function, and default privileges are revoked too. The
-  public booking site never uses the anon key against the DB.
+- **anon has no grants** on any table or function. (`shop_settings_valid()` still had PUBLIC
+  execute until `20261209000001_admin.sql`; verified since: no public function is executable by
+  anon.) The public booking site never uses the anon key against the DB.
+- **Grants hygiene and default privileges** (`20261209000002_admin_hardening.sql`):
+  - `authenticated` has, per table, only what is listed below (select / insert / update /
+    delete and the column grants). Before this migration it also held `TRUNCATE`, `TRIGGER` and
+    `REFERENCES` on every public table it could see (left over from Supabase's default
+    privileges; the earlier revokes only removed insert/update/delete), and `TRUNCATE` bypasses
+    RLS. All three are revoked from authenticated and anon on all public tables.
+  - Default privileges **for role `postgres` in schema `public`** (all migration objects are owned
+    by `postgres`): tables `{postgres, service_role}`, sequences `{postgres, service_role}`,
+    functions EXECUTE `{postgres, service_role}`. So a **new table or function has no access for
+    anon/authenticated until a migration grants it**; every new function must still `revoke all
+… from public, anon` explicitly (cheap, and robust if defaults ever change), and anything the
+    dashboard needs must be granted to `authenticated` explicitly. `20261205000002_rls.sql`'s
+    `alter default privileges in schema public …` only covered anon (and only for the role that
+    ran it).
+  - Default privileges of `supabase_admin` in `public` still grant everything to anon and
+    authenticated; `postgres` can't alter them. Irrelevant as long as migrations run as
+    `postgres` (they do; check `\ddp` if that changes).
+  - Current API-role grants (checked with `information_schema.role_table_grants` / `pg_proc.proacl`):
+    authenticated: `SELECT` on `shops`, `shop_members`, `bookings`, `customers`; `SELECT, INSERT,
+UPDATE, DELETE` on `staff`, `services`, `staff_services`, `working_hours`, `time_off`; column
+    `UPDATE` on `shops(name, logo_url, address, phone, settings)` and `bookings(status,
+cancelled_at, customer_name, customer_phone)`; EXECUTE on `create_booking`,
+    `set_working_hours`, `set_staff_services`, `has_shop_access`, `is_platform_admin`,
+    `is_reserved_slug`, `shop_settings_valid`. anon: nothing.
 - **service_role** (server, `adminDb()`) bypasses RLS. Server code must always scope by the shop
   resolved from the Host header.
 - **authenticated** (shop owners, dashboard). Owners hold their JWT and the publishable key in the
@@ -170,7 +240,10 @@ They are cleaned up daily by `cleanup_expired()` (cron job `urigod-cleanup`, see
   - `has_shop_access(shop_id)`: SECURITY DEFINER, true if `shop_members` has
     `(auth.uid(), shop_id, 'owner')`.
   - `shops`: select and update own shop. The column grant allows only `name, logo_url, address,
-phone, settings`; `slug`, `custom_domain` and `status` belong to the super admin.
+phone, settings` (restated in `20261209000001_admin.sql`; verified: an owner PATCH of
+    `custom_domain` or `custom_domain_status` → 403 `permission denied for table shops`); `slug`,
+    `status` and all `custom_domain*` columns belong to the super admin. Owners can **read** the
+    `custom_domain*` columns of their own shop (table-level select).
   - `shop_members`: select own rows only.
   - `staff`, `services`, `staff_services`, `working_hours`, `time_off`: full CRUD within own
     shop. The dashboard replaces working hours and service sets through `set_working_hours()` /
@@ -179,7 +252,11 @@ phone, settings`; `slug`, `custom_domain` and `status` belong to the super admin
 customer_name, customer_phone`; status changes are further limited by the
     `bookings_status_guard` trigger. **No insert**: use `create_booking()`. No delete.
   - `customers`: select only when the customer has a booking in the owner's shop.
-- `is_platform_admin()` exists for Milestone 6. No policies use it yet.
+- `is_platform_admin()` (SECURITY DEFINER, `authenticated` + `service_role`) is true if
+  `auth.uid()` is in `platform_admins`. **No policy uses it, on purpose** (D-30): the admin server
+  calls it, or reads `platform_admins` with the service role, then does all admin work with the
+  service role. An admin's own JWT therefore gets no extra rights in PostgREST (verified: the
+  seed admin's JWT → 403 on `admin_shop_overview`).
 
 ### Storage
 
@@ -287,18 +364,18 @@ Service-role only. It upserts the counter for the window `floor(epoch/window)*wi
 SECURITY DEFINER, `language sql`, `search_path = ''`. **Execute: `service_role` only** (anon 401,
 authenticated 403). Called by the app's reminder cron route. Returns one row per claimed booking:
 
-| Column               | Type          | Notes                                                        |
-| -------------------- | ------------- | ------------------------------------------------------------ |
-| `booking_id`         | `uuid`        |                                                              |
-| `shop_id`            | `uuid`        |                                                              |
-| `shop_name`          | `text`        |                                                              |
-| `shop_slug`          | `text`        | build the link from `shop_custom_domain` or the slug         |
-| `shop_custom_domain` | `text`        | **nullable** (the generated TS type says `string`; it isn't) |
-| `start_at`           | `timestamptz` | UTC; format in `Asia/Tbilisi`                                |
-| `service_name`       | `text`        |                                                              |
-| `staff_name`         | `text`        |                                                              |
-| `customer_phone`     | `text`        | always `^\+9955[0-9]{8}$`                                    |
-| `cancel_token`       | `text`        | 48 hex; cancel link `/c/{token}` on the shop's host          |
+| Column               | Type          | Notes                                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `booking_id`         | `uuid`        |                                                                                                                                                                                                                                                                                                                                              |
+| `shop_id`            | `uuid`        |                                                                                                                                                                                                                                                                                                                                              |
+| `shop_name`          | `text`        |                                                                                                                                                                                                                                                                                                                                              |
+| `shop_slug`          | `text`        | build the link from `shop_custom_domain` or the slug                                                                                                                                                                                                                                                                                         |
+| `shop_custom_domain` | `text`        | **nullable**; only set when `custom_domain_status = 'verified'` **and** `custom_domain_checked_at > now() - interval '3 days'` (`20261209000002`), so links fall back to the slug URL while pending/misconfigured or when a verified domain is no longer re-checked (the app re-checks daily). The generated TS type says `string`; it isn't |
+| `start_at`           | `timestamptz` | UTC; format in `Asia/Tbilisi`                                                                                                                                                                                                                                                                                                                |
+| `service_name`       | `text`        |                                                                                                                                                                                                                                                                                                                                              |
+| `staff_name`         | `text`        |                                                                                                                                                                                                                                                                                                                                              |
+| `customer_phone`     | `text`        | always `^\+9955[0-9]{8}$`                                                                                                                                                                                                                                                                                                                    |
+| `cancel_token`       | `text`        | 48 hex; cancel link `/c/{token}` on the shop's host                                                                                                                                                                                                                                                                                          |
 
 - **Due** = `status = 'booked'` and `reminder_sent_at is null` and `customer_phone ~
 '^\+9955[0-9]{8}$'` and the shop is `active` and `settings.reminder_before_min > 0` (0 = off)
@@ -314,6 +391,75 @@ reminder_before`** (a booking made inside the reminder window gets no reminder: 
   logs it and the booking is not retried (D-26). Bookings whose window passes while the job is
   down are simply not reminded once they start.
 - No errors are raised. Empty result = nothing due.
+
+Current body: `20261209000002_admin_hardening.sql`. Changes since `20261208000001`: only
+`shop_custom_domain` (verified-only in `20261209000001`, plus the 3-day freshness of
+`custom_domain_checked_at` in `20261209000002`; null `checked_at` → null). Verified in a
+rolled-back transaction: checked 1 day ago → domain returned, 4 days ago → null.
+
+### `admin_shop_overview() → table(shop_id uuid, total bigint, last_30_days bigint, upcoming bigint)`
+
+SECURITY DEFINER, `language sql`, stable, `search_path = ''`. **Execute: `service_role` only**
+(anon 401, authenticated incl. a platform admin's JWT 403). One row per shop, shops without
+bookings included with zeros (`shops left join bookings`). Cancelled bookings never count:
+
+- `total`: `status <> 'cancelled'`;
+- `last_30_days`: `status <> 'cancelled'` and `now() − 30 days < start_at <= now()`;
+- `upcoming`: `status = 'booked'` and `start_at > now()`.
+
+It aggregates all bookings in one pass (no time filter), fine for the pilot scale; revisit with
+an index-friendly query or cached counters if bookings grow into the millions. No errors.
+
+### `admin_shop_owners(p_shop_id uuid default null) → table(shop_id uuid, user_id uuid, email text, last_sign_in_at timestamptz, password_set boolean)`
+
+SECURITY DEFINER (needs `auth.users`), `language sql`, stable, `search_path = ''`. **Execute:
+`service_role` only** (same results as above). `shop_members` with `role = 'owner'` joined to
+`auth.users`; `p_shop_id` null = all shops, else one shop (unknown id → no rows). Ordered by
+`shop_id`, membership `created_at`, email. `password_set` = `encrypted_password is not null and
+encrypted_password <> ''` (false for a user created by a GoTrue invite who hasn't set a password
+yet: GoTrue stores `''`, verified with `generate_link type=invite`). `last_sign_in_at` is null
+until the first sign-in (a seed user is null until it signs in). The contract's
+`invitedPending` is derived in TS from these. No errors.
+
+### `admin_remove_owner(p_shop_id uuid, p_user_id uuid) → text`
+
+SECURITY DEFINER, plpgsql, volatile, `search_path = ''`. **Execute: `service_role` only** (anon
+401, authenticated 403). `20261209000002_admin_hardening.sql`. Removes an owner membership unless
+it is the shop's last owner, atomically:
+
+1. `select … from shops where id = p_shop_id for update` (no row → `not_found`). The row lock
+   serialises concurrent removals for one shop (the old TS count-then-delete could remove the two
+   last owners at once).
+2. No `shop_members` row `(p_shop_id, p_user_id, role 'owner')` → `not_found`.
+3. Owner count of the shop ≤ 1 → `last_owner`.
+4. Delete the membership → `ok`.
+
+Returns one of `ok | not_found | last_owner` (no exceptions for these). Does not touch the auth
+user (the account stays; it just loses access to the shop).
+
+### `admin_user_by_email(p_email text) → table(user_id uuid, password_set boolean, is_platform_admin boolean, shop_ids uuid[])`
+
+SECURITY DEFINER (reads `auth.users`), `language sql`, stable, `search_path = ''`. **Execute:
+`service_role` only** (anon 401, authenticated 403). `20261209000002_admin_hardening.sql`.
+Matches `lower(auth.users.email) = lower(btrim(p_email))` (case-insensitive, exact, no
+wildcards); null/blank `p_email` or no match → **zero rows**. At most one row in practice (GoTrue
+keeps email unique among non-SSO users; SSO is not used), ordered by `created_at, id` otherwise.
+
+- `password_set`: same rule as `admin_shop_owners` (`encrypted_password` not null and not `''`).
+- `is_platform_admin`: user is in `platform_admins`.
+- `shop_ids`: every `shop_members.shop_id` of the user (any role; only `owner` exists in v1),
+  ordered by membership `created_at`; `{}` when none.
+
+Lets the admin server find an existing account (e.g. before adding it as owner) without
+generating a GoTrue recovery token. Verified: `owner@demo.test` → `(…d1, true, false, {demo})`,
+`Admin@Urigod.test` → `(…e1, true, true, {})`.
+
+### `is_reserved_slug(p_slug text) → boolean`
+
+`language sql`, immutable, strict, `search_path = ''`, SECURITY INVOKER. True if the slug is in
+the reserved list (see `shops`; current body `20261209000002_admin_hardening.sql`). Used by CHECK `shops_slug_not_reserved`, so every role that
+writes `shops` needs EXECUTE: granted to `authenticated` and `service_role`, revoked from
+`public` and `anon` (anon 401).
 
 ### `cleanup_expired() → jsonb`
 
@@ -423,6 +569,10 @@ because nothing is claimed before the route authorises the call).
   `reauthentication_token`) are set to `''`: GoTrue fails to load a user whose token columns are
   null. Sign in at `http://app.localhost:3000/login`, or
   `POST /auth/v1/token?grant_type=password` with the publishable key.
+- **Platform admin login (local only, test credentials):** `admin@urigod.test` /
+  `demo-admin-pass`, user id `00000000-0000-4000-8000-0000000000e1`, row in `platform_admins`,
+  owns no shop. Same `auth.users` / `auth.identities` shape as the owner. Sign in at
+  `http://admin.localhost:3000/login` (verified: GoTrue password grant → 200 with a session).
 - **Reminder job Vault secrets (local only, test values):** `reminder_job_url` =
   `http://host.docker.internal:3000/api/cron/reminders` (the DB container reaching the Next dev
   server on the host) and `reminder_job_secret` = `local-dev-reminder-secret-0123456789abcdef`
@@ -432,3 +582,19 @@ because nothing is claimed before the route authorises the call).
   `net._http_response`). Seed bookings are created at seed time and start ≥ tomorrow, so with the
   demo shop's 120-minute reminder they become due the day they happen (if `db:reset` ran ≥ 2 h
   before).
+
+## Auth configuration (`supabase/config.jsonc`)
+
+Local values; production is set by hand in the Supabase dashboard (Authentication settings), see
+security.md "Production auth settings".
+
+| Setting                           | Local                                                            | Why                                                                                               |
+| --------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `auth.enable_signup`              | `false`                                                          | owners are created by the admin only                                                              |
+| `auth.site_url`                   | `http://app.localhost:3000`                                      | dashboard                                                                                         |
+| `auth.additional_redirect_urls`   | `http://app.localhost:3000/**`, `http://admin.localhost:3000/**` | redirect allow-list                                                                               |
+| `auth.email.otp_expiry`           | `86400` (24 h, GoTrue maximum; was 3600)                         | lifetime of the one-time invite / password-reset links the admin generates (`generateLink`, D-29) |
+| `auth.email.enable_confirmations` | `false`                                                          | invited users are confirmed by verifying the invite link                                          |
+
+Changing `config.jsonc` needs `supabase stop` + `supabase start` (`db reset` does not reload auth
+settings). Check with `docker inspect supabase_auth_urigod` → `GOTRUE_MAILER_OTP_EXP=86400`.

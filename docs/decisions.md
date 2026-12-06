@@ -124,8 +124,8 @@ every decision with trade-offs or any deviation from the brief. If a decision is
 - **Why:** Magic links and password resets need reliable email delivery. Supabase's built-in
   mailer is only for testing, so production needs an SMTP service, which is a new external
   service the user must choose. Passwords work without one.
-- **Consequence:** There's no "forgot password" yet. Add it together with the owner invite email
-  (Milestone 6) once an email provider is chosen.
+- **Consequence:** There's no self-service "forgot password". Since Milestone 6 the super admin
+  creates invite and password-reset links instead of emails (D-29).
 
 ### D-19 Images resized in the browser, uploaded through the server (M4)
 
@@ -243,3 +243,98 @@ LOCKED`) **before** the app sends. A failed send is logged by the app and not re
 - **Trade-off:** The release is a second write after the claim. If it fails, those reminders are
   lost (`ALERT`). The global bucket is checked first, so a shop-cap block still counts one global
   hit.
+
+### D-29 Owner invites and password resets are one-time links the admin sends (no email service) (M6)
+
+- **Context:** Owners are created by the super admin (signup is off), and they need a way to set
+  their first password and to recover a lost one. Supabase's built-in mailer is for testing only
+  (a few emails per hour); real delivery needs an SMTP provider, which is a new service and
+  setup. The user chose links over SMTP.
+- **Decision:** No email is sent. The admin server calls GoTrue `auth.admin.generateLink({ type:
+"invite" | "recovery" })`, which creates or updates the user and returns the token data
+  (`properties.hashed_token`) **without sending anything**. The server builds
+  `{app url}/auth/confirm?token_hash=…&type=invite|recovery`; the admin copies it and sends it
+  to the owner (WhatsApp, SMS, in person). The dashboard route verifies the token (`verifyOtp`),
+  signs the user in and sends them to `/set-password`. Links are single-use and live
+  `auth.email.otp_expiry` = 86400 s (24 h, the GoTrue maximum; `supabase/config.jsonc` locally,
+  the Supabase dashboard in production). `admin_shop_owners()` reports `password_set` /
+  `last_sign_in_at` so the admin sees who still needs a link.
+- **Why:** No new service, no cost, no deliverability problems, and the admin talks to every pilot
+  shop personally anyway.
+- **Trade-offs:** No self-service "forgot password": a locked-out owner must ask the admin. The
+  link is a bearer credential handled by a human, so it can leak through the channel it is sent
+  over (mitigated: single use, 24 h, a new link replaces the old one). 24 h is the most GoTrue
+  allows; an owner who misses it needs a new link. Revisit (SMTP + Supabase email templates) when
+  the number of shops makes manual sending a burden.
+
+### D-30 Admin uses the service role after a platform_admins check (no admin RLS policies) (M6)
+
+- **Context:** The super admin works across all shops (list, create, status, owners, domains) and
+  needs `auth.users` data (owner emails, last sign-in) that no RLS policy can expose safely.
+- **Decision:** No RLS policies use `is_platform_admin()`. The admin server verifies the user's
+  JWT and checks `platform_admins` on every page and action, then uses the service-role client.
+  Cross-shop reporting is in SECURITY DEFINER functions executable only by `service_role`
+  (`admin_shop_overview()`, `admin_shop_owners()`). Admins are added by hand in SQL.
+- **Why:** One code path (`requirePlatformAdmin`) instead of an admin branch in every policy, so
+  owner policies stay simple and can't be widened by mistake. An admin's JWT in the browser gives
+  no extra PostgREST power, so a stolen admin cookie can do only what the admin actions allow.
+- **Trade-offs:** The TS check is the only gate for admin features: a page or action that forgets
+  `requirePlatformAdmin` runs with full service-role power. Mitigated by keeping every admin
+  query in `src/server/admin/` behind that helper. No DB-level audit of who (which admin) did
+  what; only one admin is expected in v1.
+
+### D-31 Custom domains: provider interface, "pending until it works", no provider calls on page load (M6)
+
+- **Context:** The brief asks for custom domains provisioned through the Vercel domains API.
+  Locally there is no Vercel project, and the M5 review required that links (SMS cancel links)
+  never use an unverified domain.
+- **Decision:** `src/server/domains/` defines `DomainProvider` (`add`, `get`, `remove`,
+  `expectedRecords`). `VercelDomainProvider` calls the REST API with plain `fetch` (no SDK
+  dependency); `LocalDomainProvider` is a development **simulation** (pending → verified on the
+  second check; `taken.*` / `fail.*` simulate errors). Without `VERCEL_TOKEN` +
+  `VERCEL_PROJECT_ID`, production answers `provider_unavailable` and the env schema still passes.
+  A new domain is stored `pending`; refresh stores `verified` only when the provider verified it
+  **and** DNS points to it; a verified domain that breaks becomes `misconfigured`
+  (`nextDomainStatus`). Only `verified` domains are used in links (`shopSiteUrl`,
+  `claim_due_reminders`); the custom host resolves to the shop regardless. The admin's shop page
+  shows the stored status and the expected A/CNAME records without calling the provider.
+- **Why:** The interface keeps Vercel specifics in one file and lets the whole flow run locally.
+  "Pending until it works" avoids calling a domain broken before the shop has even set DNS. No
+  provider calls on page loads keeps the admin fast and the API rate limit untouched.
+- **Background re-check (M6 review, finding 3):** every reminder cron tick re-checks up to 3
+  verified / misconfigured domains not checked for 24 h (`refreshStaleDomains`,
+  `src/server/domains/refresh-stale.ts`), and `claim_due_reminders()` uses a domain in SMS links
+  only when it was checked within 3 days.
+- **Trade-offs:** A domain that breaks is noticed within about 24 h (3 domains per 5-minute tick
+  is ~860 per day, plenty for v1); until then links may point at a dead host. The re-check shares
+  the cron route's 60 s budget, so it only starts when the reminders took < 30 s. Ownership TXT
+  records are only in the action result (their hint is stored in `custom_domain_message`). The
+  Vercel client is tested with a fake fetch only, not live.
+
+### D-32 Invite links are used up only by a button press (POST), not by opening them (M6)
+
+- **Context:** The first version verified the token on `GET /auth/confirm`. Chat-app link
+  previews and mail / antivirus scanners fetch URLs before the recipient does, which would use up
+  the single-use token, and the owner would see `link_invalid`.
+- **Decision:** `GET app.{root}/auth/confirm?token_hash=…&type=…` (a page) only validates the
+  query and shows a "Continue" button; the form POST (`confirmLinkAction`) verifies the token
+  (`verifyOtp`), sets the session and redirects to `/set-password` (Supabase's recommended
+  pattern). It also works without JavaScript.
+- **Trade-off:** One extra tap for the owner. If a link still fails, the admin creates a new one
+  with "access link".
+
+### D-33 Platform admins are never shop members; new DB objects start with no API grants (M6 review)
+
+- **Decision:** `20261209000002_admin_hardening.sql` makes `platform_admins` and `shop_members`
+  disjoint with two triggers (P0001 `platform_admin_not_allowed` / `shop_member_not_allowed`),
+  and changes the `postgres` default privileges in `public` so new tables, sequences and functions
+  get no access for anon / authenticated (EXECUTE not even for PUBLIC).
+- **Why:** The owner flows can reset an account's password (invite / recovery link,
+  set-password). If an admin account could also be an owner, a hijacked admin session could add
+  the admin as owner of some shop and reset the admin's own password. Default grants: the
+  Supabase defaults had silently left `TRUNCATE` (which bypasses RLS) on every table for
+  authenticated; explicit grants are easier to review than "revoke what you remember".
+- **Trade-offs:** One person can't be both admin and owner with one email; they need two
+  accounts (moving a user between roles = delete one row, insert the other). Every new migration
+  object must grant `authenticated` access explicitly, or the dashboard gets
+  `permission denied` (service_role still gets it by default).

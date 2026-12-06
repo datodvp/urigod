@@ -68,14 +68,17 @@ ivl agv sek okt noe dek`.
 `{siteUrl}/c/{cancel_token}`. `siteUrl` comes from `shopSiteUrl()` in
 `src/server/dashboard/site-url.ts`, which the dashboard ("open my site") also uses:
 
-| Case          | URL                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------ |
-| custom domain | `https://{custom_domain}`                                                            |
-| production    | `https://{slug}.{ROOT_DOMAIN}` (refused if ROOT_DOMAIN is `localhost` or has no dot) |
-| development   | `http://{slug}.{ROOT_DOMAIN}:{APP_PORT}` (default 3000)                              |
+| Case                   | URL                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| verified custom domain | `https://{custom_domain}` (only when `custom_domain_status = 'verified'`)            |
+| production             | `https://{slug}.{ROOT_DOMAIN}` (refused if ROOT_DOMAIN is `localhost` or has no dot) |
+| development            | `http://{slug}.{ROOT_DOMAIN}:{APP_PORT}` (default 3000)                              |
 
-Custom domains are used as stored, so they must be verified before an admin sets them
-(Milestone 6). The cancel page itself is described in customer-booking.md.
+A custom domain is used only once verified (Milestone 6): `claim_due_reminders()` returns
+`shop_custom_domain` only when `custom_domain_status = 'verified'` (`20261209000001_admin.sql`), and
+`runReminderJob` passes it to `shopSiteUrl()` as `domainStatus: "verified"`, which also ignores
+unverified domains. Pending or misconfigured domains → slug URL. The cancel page itself is
+described in customer-booking.md.
 
 ### Caps and what happens when they block
 
@@ -101,6 +104,10 @@ A claimed reminder is lost (never sent, never retried) when:
 
 Released rows (platform cap) are **not** lost; they come back on the next tick while the booking
 is still in the future.
+
+After the reminders, the same cron tick re-checks up to 3 stale custom domains
+(`refreshStaleDomains`, docs/features/super-admin.md) when the reminder run took < 30 s (no new
+check after 10 s, 10 s per domain). It never changes the route's response.
 
 ## Context
 
@@ -239,7 +246,6 @@ evil.ge/c/x"`, `"http://x.y"`, `"www.evil.com"`: no `. / :` from names, exactly 
 - No alert when the job never reaches the app (pg_cron off, wrong Vault URL or secret, app
   down). It is only visible in `net._http_response`. A heartbeat is planned (Milestone 7,
   roadmap.md).
-- Custom domains must be verified before use (Milestone 6); the job trusts the stored value.
 - No delivery reports. `ConsoleSmsProvider` is the only provider. A real provider plus delivery
   monitoring and alerting on `ALERT:` lines is Milestone 7 (roadmap.md).
 - Reminder text is Latin only. There is no per-locale text. A customer's language isn't stored.

@@ -39,6 +39,40 @@ export interface SignInInput {
 
 export type SignInError = "invalid_credentials" | "rate_limited" | "no_shop";
 
+// ---------------------------------------------------------------------------
+// Invite / password links (Milestone 6; the super admin creates the links)
+//   /auth/confirm?token_hash=…&type=invite|recovery   (page; its POST
+//     confirmLinkAction verifies the one-time token, sets the session cookies
+//     and redirects to /set-password; GET never uses the token, D-32). Invalid,
+//     used or expired link → redirect /login?error=link_invalid.
+//   setPasswordAction({ password }) → ActionResult<void, SetPasswordError>
+//     (src/app/dashboard/actions/password.ts). Needs a signed-in user (the
+//     link just signed them in). On ok the UI navigates to "/".
+//     "no_shop": not an owner of any shop, or a platform admin (signed out again).
+//     "link_required": the session was not opened by an invite / reset link in
+//     the last 15 minutes (e.g. a normal password login): changing the
+//     password from the dashboard isn't supported yet; ask the admin for a
+//     reset link.
+//     Password: PASSWORD_MIN_LENGTH chars … PASSWORD_MAX_BYTES UTF-8 bytes
+//     (bcrypt limit), else "invalid_input"; "weak_password" when Supabase Auth
+//     rejects it (its own minimum length / rules).
+// ---------------------------------------------------------------------------
+
+export interface SetPasswordInput {
+  password: string;
+}
+
+export type SetPasswordError = "no_shop" | "rate_limited" | "weak_password" | "link_required";
+
+/**
+ * Minimum owner password length, same as supabase/config.jsonc
+ * auth.minimum_password_length (8). Production should raise both to 12+
+ * (docs/security.md).
+ */
+export const PASSWORD_MIN_LENGTH = 8;
+/** bcrypt only uses the first 72 bytes; longer passwords are refused. */
+export const PASSWORD_MAX_BYTES = 72;
+
 /** The signed-in owner's shop, shown in the dashboard shell. */
 export interface OwnerShop {
   id: string;

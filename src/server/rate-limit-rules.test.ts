@@ -4,7 +4,9 @@ import {
   isGlobalSmsRule,
   otpSendRules,
   otpVerifyRules,
+  adminSignInRules,
   ownerSignInRules,
+  setPasswordRules,
   reminderSmsRules,
   type RateLimitRule,
 } from "./rate-limit-rules";
@@ -90,6 +92,23 @@ describe("ownerSignInRules", () => {
   it("buckets emails case-insensitively", () => {
     const [, a] = ownerSignInRules({ ipKey: "ip:unknown", email: "Owner@Demo.TEST" });
     expect(a.key).toBe("login:1h:email:owner@demo.test");
+  });
+});
+
+describe("adminSignInRules", () => {
+  it("uses separate, stricter buckets than the owner sign-in: IP 10 / 15 min, email 5 / hour", () => {
+    expect(adminSignInRules({ ipKey: "ip:203.0.113.7", email: "Admin@Urigod.TEST " })).toEqual([
+      { key: "admin-login:15m:ip:203.0.113.7", windowSec: 900, max: 10 },
+      { key: "admin-login:1h:email:admin@urigod.test", windowSec: 3600, max: 5 },
+    ]);
+  });
+});
+
+describe("setPasswordRules", () => {
+  it("allows 10 password changes per user per hour", () => {
+    expect(setPasswordRules("u1")).toEqual([
+      { key: "password:set:1h:user:u1", windowSec: 3600, max: 10 },
+    ]);
   });
 });
 

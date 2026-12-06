@@ -11,7 +11,9 @@ and manage services, staff (with photos, services, working hours, time off) and 
 (profile, logo, booking rules).
 
 - **Who:** users with a `shop_members` row, role `owner`. There's no signup; owners are created by
-  the super admin (Milestone 6), locally by the seed (`owner@demo.test` / `demo-owner-pass`).
+  the super admin (Milestone 6, docs/features/super-admin.md), who sends them a one-time link
+  (`/auth/confirm` → `/set-password`, D-29); locally also by the seed (`owner@demo.test` /
+  `demo-owner-pass`).
 - **Where:** host `app.{ROOT_DOMAIN}` (locally `http://app.localhost:3000`), internal route tree
   `/dashboard/…` (the proxy rewrites; see architecture.md). Login page: `/login`.
 - **One shop per owner in v1.** If a user owns several shops, the oldest membership is used; there
@@ -173,23 +175,27 @@ target is ≥ 44 px (`min-h-11`/`size-11`; primary buttons `min-h-12`). No UI de
 
 ### Routes (internal tree `src/app/dashboard/`, browser paths on `app.{root}`)
 
-| Browser path     | File                                              | Loader / action                                                      |
-| ---------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
-| `/login`         | `login/page.tsx`                                  | `getOwner()` → signed in: `redirect("/")`; form → `signInAction`     |
-| (shell)          | `(app)/layout.tsx`                                | `requireOwner()`; `generateMetadata` title template `%s · {shop}`    |
-| `/`              | `(app)/page.tsx`                                  | `getCalendar(await searchParams)` → `CalendarView`                   |
-| `/bookings/new`  | `(app)/bookings/new/page.tsx`                     | `getManualBookingOptions()`; prefill `?date=&time=&staff=`           |
-| `/services`      | `(app)/services/page.tsx`                         | `listServices()`                                                     |
-| `/services/new`  | `(app)/services/new/page.tsx`                     | `requireOwner()`                                                     |
-| `/services/[id]` | `(app)/services/[id]/page.tsx`                    | `listServices()` + find by id, else `notFound()`                     |
-| `/staff`         | `(app)/staff/page.tsx`                            | `listStaff()`                                                        |
-| `/staff/new`     | `(app)/staff/new/page.tsx`                        | `requireOwner()`; profile only, then `router.replace("/staff/{id}")` |
-| `/staff/[id]`    | `(app)/staff/[id]/page.tsx`                       | `getStaffDetail(id)` → `notFound()`; passes server `today`           |
-| `/settings`      | `(app)/settings/page.tsx`                         | `requireOwner()` (email, siteUrl) + `getShopSettingsPage()`          |
-| loading / errors | `(app)/loading.tsx`, `error.tsx`, `not-found.tsx` | skeleton; `dashboard.common.pageError` + retry; not found + link     |
+| Browser path     | File                                              | Loader / action                                                                                                                           |
+| ---------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `/login`         | `login/page.tsx`                                  | `getOwner()` → signed in: `redirect("/")`; form → `signInAction`; `?error=link_invalid` → info alert `dashboard.login.linkInvalid`        |
+| `/auth/confirm`  | `auth/confirm/page.tsx`                           | GET: `readConfirmLink(searchParams)` (no token use; malformed → `/login?error=link_invalid`) → `ConfirmLinkForm` POST `confirmLinkAction` |
+| `/set-password`  | `set-password/page.tsx`                           | `getOwner()` (none → `/login?error=link_invalid`) → `SetPasswordForm` → `setPasswordAction` → `router.replace("/")`                       |
+| (shell)          | `(app)/layout.tsx`                                | `requireOwner()`; `generateMetadata` title template `%s · {shop}`                                                                         |
+| `/`              | `(app)/page.tsx`                                  | `getCalendar(await searchParams)` → `CalendarView`                                                                                        |
+| `/bookings/new`  | `(app)/bookings/new/page.tsx`                     | `getManualBookingOptions()`; prefill `?date=&time=&staff=`                                                                                |
+| `/services`      | `(app)/services/page.tsx`                         | `listServices()`                                                                                                                          |
+| `/services/new`  | `(app)/services/new/page.tsx`                     | `requireOwner()`                                                                                                                          |
+| `/services/[id]` | `(app)/services/[id]/page.tsx`                    | `listServices()` + find by id, else `notFound()`                                                                                          |
+| `/staff`         | `(app)/staff/page.tsx`                            | `listStaff()`                                                                                                                             |
+| `/staff/new`     | `(app)/staff/new/page.tsx`                        | `requireOwner()`; profile only, then `router.replace("/staff/{id}")`                                                                      |
+| `/staff/[id]`    | `(app)/staff/[id]/page.tsx`                       | `getStaffDetail(id)` → `notFound()`; passes server `today`                                                                                |
+| `/settings`      | `(app)/settings/page.tsx`                         | `requireOwner()` (email, siteUrl) + `getShopSettingsPage()`                                                                               |
+| loading / errors | `(app)/loading.tsx`, `error.tsx`, `not-found.tsx` | skeleton; `dashboard.common.pageError` + retry; not found + link                                                                          |
 
-`(app)` is a route group so `/login` has no shell. The old placeholder `src/app/dashboard/page.tsx`
+`(app)` is a route group so `/login`, `/auth/confirm` and `/set-password` have no shell and no `requireOwner()` (they use `AuthScreen`). The old placeholder `src/app/dashboard/page.tsx`
 was removed. Links use browser paths (`/services`), never `/dashboard/...`; the proxy rewrites.
+
+Link pages copy: `dashboard.login.linkInvalid`, `dashboard.confirmLink.*` (metaTitle, inviteTitle/Text, recoveryTitle/Text, continue, continuing), `dashboard.setPassword.*` (title, subtitle with {shop}, password, repeat, show/hide, hint/tooShort with {min}, tooLong, mismatch, weak, linkRequired, submit, submitting). Verified in the browser with the admin flow (super-admin.md, UI → Verified).
 
 ### Components (`src/components/dashboard/`)
 
@@ -202,7 +208,10 @@ was removed. Links use browser paths (`/services`), never `/dashboard/...`; the 
 | `image-resize.ts`                   | `resizeToWebp(file)`: see "Image upload" below.                                                                                                                                                                                                                                                                                      |
 | `ImageUpload.tsx`                   | Logo / staff photo picker: preview, upload right away, remove, errors, "saved"/"removed".                                                                                                                                                                                                                                            |
 | `NavLinks.tsx`                      | Nav items (`usePathname` for `aria-current`): bottom tab bar (`variant="bottom"`) or sidebar list (`"side"`). `/bookings/*` counts as Calendar.                                                                                                                                                                                      |
-| `LoginForm.tsx`                     | Email + password (show/hide), `signInAction`, on ok `router.replace("/")` + `refresh()`.                                                                                                                                                                                                                                             |
+| `LoginForm.tsx`                     | Email + password (show/hide); the Server Action comes in as prop `signIn` (`signInAction` here, `adminSignInAction` on the admin), errors from `errorNamespace` (`dashboard.errors` default); on ok `router.replace("/")` + `refresh()`.                                                                                             |
+| `AuthScreen.tsx`                    | Signed-out page frame (brand + language, centred title/subtitle/content); used by `/login`, `/auth/confirm`, `/set-password` and the admin `/login`.                                                                                                                                                                                 |
+| `ConfirmLinkForm.tsx`               | "Continue" button of `/auth/confirm`: plain `<form action={confirmLinkAction}>` with hidden `token_hash` + `type` (works without JS); `useFormStatus` spinner. Only this POST uses the token (D-32).                                                                                                                                 |
+| `SetPasswordForm.tsx`               | New password + repeat (show/hide); client checks `PASSWORD_MIN_LENGTH`, `PASSWORD_MAX_BYTES` (UTF-8), match; errors `weak_password` → `setPassword.weak`, `link_required` → `setPassword.linkRequired`, `unauthorized` → `/login?error=link_invalid`, others `dashboard.errors`.                                                     |
 | `calendar/CalendarView.tsx`         | Toolbar (prev/next, date label opens a native date picker via `showPicker()`, Today, Day/Week), staff chips, "show cancelled (n)" toggle (default hidden), FAB "+" on phones / button on md+, `BookingSheet`.                                                                                                                        |
 | `calendar/DayTimeline.tsx`          | Day grid: sticky time gutter + sticky staff header, one column per staff (`minmax(9.5rem,1fr)`, horizontal scroll on phones), 1.4 px/min. Grey = outside `hours`, hatched = time off, red line = now (`useSyncExternalStore` minute clock, client only). Tap empty space → `/bookings/new?date&time&staff` (rounded down to 15 min). |
 | `calendar/WeekList.tsx`             | Week: Monday–Sunday cards (1 col phones, 2 md, 4 xl, 7 2xl); day heading → day view; staff filter adds that person's hours / "day off" / time off.                                                                                                                                                                                   |
@@ -325,7 +334,9 @@ errors, no server errors. Data left: one cancelled manual booking (Giorgi, Mon 7
 ## Known gaps / follow-ups
 
 - UI gaps: see "Known UI gaps" in the UI section.
-- No "forgot password" (needs an email provider; D-18).
+- No self-service "forgot password": the super admin creates a password-reset link
+  (`ownerAccessLinkAction`, D-29). Link handling (`/auth/confirm` page + `confirmLinkAction`, `setPasswordAction`,
+  `src/server/dashboard/password.ts`) is documented in super-admin.md.
 - No shop switcher for owners of several shops (oldest membership wins).
 - Orphaned Storage objects if the best-effort delete fails (security.md open items).
 - Manual bookings for a shop the super admin deactivated return `unknown` (no dedicated error).

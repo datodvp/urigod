@@ -1,4 +1,5 @@
 import { maskPhonesIn } from "@/lib/phone";
+import { refreshStaleDomains } from "@/server/domains/refresh-stale";
 import { serverEnv } from "@/server/env";
 import {
   ReminderMisconfiguredError,
@@ -19,10 +20,19 @@ import { cronSecretProblem, isAuthorizedCronRequest } from "@/server/reminders-a
  *   500 {error:"misconfigured"}    production ROOT_DOMAIN unusable; nothing claimed
  *   500 {error:"sms_unavailable"}  no SMS provider; nothing claimed
  *   500 {error:"failed"}           e.g. DB error (rows claimed so far stay claimed)
+ *
+ * After the reminders (success or failure), the same authorized tick
+ * re-checks up to 3 stale custom domains (refreshStaleDomains, M6 review
+ * finding 3) if the run took < 30 s: no new check after 10 s, each check
+ * capped at 10 s, so the tick ends by ~50 s (maxDuration 60). It never changes
+ * the response and never throws.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** Domain re-check only starts if the reminder run left enough of maxDuration. */
+const DOMAIN_CHECK_START_LIMIT_MS = 30_000;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: NO_STORE });
@@ -39,6 +49,26 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const started = Date.now();
+  const response = await runReminders(started);
+  await recheckDomains(started);
+  return response;
+}
+
+/** Re-checks stale custom domains in the time left; logs, never throws. */
+async function recheckDomains(started: number): Promise<void> {
+  const elapsed = Date.now() - started;
+  if (elapsed > DOMAIN_CHECK_START_LIMIT_MS) return;
+  try {
+    const r = await refreshStaleDomains(new Date(), { limit: 3, budgetMs: 10_000 });
+    if (r.checked + r.failed > 0) {
+      console.info(`[domains] re-checked=${r.checked} changed=${r.changed} failed=${r.failed}`);
+    }
+  } catch (e) {
+    console.error("[domains] re-check failed", e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function runReminders(started: number): Promise<Response> {
   try {
     const r = await runReminderJob(new Date());
     console.info(

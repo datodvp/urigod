@@ -47,4 +47,34 @@ describe("serverEnvSchema", () => {
       expect(serverEnvSchema.parse({ ...base, APP_PORT }).APP_PORT, APP_PORT).toBe(3000);
     }
   });
+
+  it("never fails on the optional Vercel domain variables (the domain actions check them)", () => {
+    const env = serverEnvSchema.parse({ ...base, NODE_ENV: "production" });
+    expect([env.VERCEL_TOKEN, env.VERCEL_PROJECT_ID, env.VERCEL_TEAM_ID]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const blank = serverEnvSchema.parse({
+      ...base,
+      VERCEL_TOKEN: "",
+      VERCEL_PROJECT_ID: "",
+      VERCEL_TEAM_ID: "",
+    });
+    expect([blank.VERCEL_TOKEN, blank.VERCEL_PROJECT_ID, blank.VERCEL_TEAM_ID]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(serverEnvSchema.parse({ ...base, VERCEL_TOKEN: " t " }).VERCEL_TOKEN).toBe("t");
+  });
+
+  it("parses PLATFORM_DOMAINS as a comma list and never fails on it", () => {
+    expect(serverEnvSchema.parse(base).PLATFORM_DOMAINS).toEqual([]);
+    expect(serverEnvSchema.parse({ ...base, PLATFORM_DOMAINS: "" }).PLATFORM_DOMAINS).toEqual([]);
+    expect(
+      serverEnvSchema.parse({ ...base, PLATFORM_DOMAINS: " Urigod.com, ,urigod.net. ,bad value" })
+        .PLATFORM_DOMAINS,
+    ).toEqual(["urigod.com", "urigod.net", "bad value"]);
+  });
 });

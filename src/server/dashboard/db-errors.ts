@@ -32,8 +32,16 @@ export function isCheckViolation(error: DbError): boolean {
   return error?.code === "23514";
 }
 
-/** Logs message + code only (no details/hints/row data), with phone numbers masked. */
-export function logActionError(action: string, error: unknown): void {
+/** 23505: a unique constraint (shop slug, custom domain, …). */
+export function isUniqueViolation(error: DbError): boolean {
+  return error?.code === "23505";
+}
+
+/**
+ * Logs message + code only (no details/hints/row data), with phone numbers
+ * masked. `scope` prefixes the line ("dashboard", "admin").
+ */
+export function logActionError(action: string, error: unknown, scope = "dashboard"): void {
   const detail =
     error && typeof error === "object" && "message" in error
       ? {
@@ -41,5 +49,5 @@ export function logActionError(action: string, error: unknown): void {
           code: (error as { code?: unknown }).code,
         }
       : maskPhonesIn(String(error));
-  console.error(`[dashboard ${action}] failed`, detail);
+  console.error(`[${scope} ${action}] failed`, detail);
 }

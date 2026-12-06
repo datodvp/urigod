@@ -14,6 +14,7 @@ and how. Keep it current: see the documentation rule in `/CLAUDE.md`.
 | [features/customer-booking.md](features/customer-booking.md) | work on the customer booking site (Milestone 3)                                         |
 | [features/shop-dashboard.md](features/shop-dashboard.md)     | work on the shop owner dashboard (Milestone 4)                                          |
 | [features/reminders.md](features/reminders.md)               | work on reminder SMS, the cron route or pg_cron → app calls (Milestone 5)               |
+| [features/super-admin.md](features/super-admin.md)           | work on the super admin, owner invite / password links or custom domains (Milestone 6)  |
 | [features/_template.md](features/_template.md)               | document a new feature (copy it)                                                        |
 
 The original product brief is summarized in `roadmap.md` (milestones) and `/CLAUDE.md` (hard

@@ -60,7 +60,7 @@ Open in Chrome or Edge (`*.localhost` resolves to your machine without editing t
 - http://demo.localhost:3000: Demo Barbershop booking page. In development, SMS codes are printed
   to the `npm run dev` console as `[SMS to +995…]` instead of being sent
 - http://app.localhost:3000: shop owner dashboard (local login `owner@demo.test` / `demo-owner-pass`, seed data only)
-- http://admin.localhost:3000: admin placeholder
+- http://admin.localhost:3000: super admin (local seed login in docs/features/super-admin.md)
 - http://localhost:3000: landing page
 - http://nope.localhost:3000: unknown shop (404)
 - Supabase Studio: http://127.0.0.1:54323
@@ -141,5 +141,7 @@ cookie, so classic dynamic rendering is simpler.
       actions, services, staff, working hours, time off, settings with logo upload
 - [x] 5. Reminders: one Latin GSM-7 reminder SMS per booking with the cancel link (pg_cron → pg_net →
       `/api/cron/reminders`, at-most-once, daily caps), nightly cleanup of OTP codes, rate limits and sessions
-- [ ] 6. Super admin and domains
+- [x] 6. Super admin and domains: admin login, shops overview, create shop + owner invite links (no
+      email), status, owner access links, custom domains through the Vercel API (local simulation in
+      development); live Vercel test pending the first deployment
 - [ ] 7. Pilot polish

@@ -10,6 +10,10 @@ export const NO_REAL_SMS_PROVIDER =
 /** An empty variable ("CRON_SECRET=") counts as unset. */
 const emptyAsUnset = (v: unknown) => (v === "" ? undefined : v);
 
+/** Trimmed; blank or non-string counts as unset. */
+const trimmedOrUnset = (v: unknown) =>
+  typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
+
 // The production SMS rule is enforced in createSmsProvider (src/server/sms),
 // not here: an env check would take the whole site down in production, while
 // only sending codes needs a real provider.
@@ -34,6 +38,31 @@ export const serverEnvSchema = z.object({
    * Garbage falls back to 3000 instead of failing.
    */
   APP_PORT: z.coerce.number().int().min(1).max(65535).catch(3000),
+  /**
+   * Custom domains (super admin): Vercel REST API token, project id and
+   * optional team id. Optional and never failing: without token + project the
+   * domain actions answer "provider_unavailable" in production and use the
+   * local simulation in development (src/server/domains/index.ts).
+   */
+  VERCEL_TOKEN: z.preprocess(trimmedOrUnset, z.string().optional()),
+  VERCEL_PROJECT_ID: z.preprocess(trimmedOrUnset, z.string().optional()),
+  VERCEL_TEAM_ID: z.preprocess(trimmedOrUnset, z.string().optional()),
+  /**
+   * Extra platform domains no shop may use as a custom domain (with all
+   * subdomains), comma separated, e.g. "urigod.com,urigod.net". ROOT_DOMAIN,
+   * vercel.app and vercel.com are always refused. Never fails: anything that
+   * isn't a string means an empty list; entries are trimmed and lowercased.
+   */
+  PLATFORM_DOMAINS: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .transform((v) =>
+      (v ?? "")
+        .split(",")
+        .map((d) => d.trim().toLowerCase().replace(/\.$/, ""))
+        .filter(Boolean),
+    ),
   NODE_ENV: z.string().optional(),
 });
 

@@ -3,13 +3,28 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { signInAction } from "@/app/dashboard/actions/auth";
 import { Field, Spinner, inputClass, primaryButton } from "./ui";
-import { useErrorText } from "./useAction";
+import { useErrorText, type ErrorNamespace } from "./useAction";
 
-export function LoginForm() {
+type SignIn = (input: {
+  email: string;
+  password: string;
+}) => Promise<{ ok: true } | { ok: false; error: string }>;
+
+/**
+ * Email + password sign-in, shared by the owner dashboard (signInAction) and
+ * the super admin (adminSignInAction). The Server Action is passed in by the
+ * page; on success the user goes to "/".
+ */
+export function LoginForm({
+  signIn,
+  errorNamespace = "dashboard.errors",
+}: {
+  signIn: SignIn;
+  errorNamespace?: ErrorNamespace;
+}) {
   const t = useTranslations("dashboard.login");
-  const errorText = useErrorText();
+  const errorText = useErrorText(errorNamespace);
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +45,7 @@ export function LoginForm() {
         setError(null);
         startTransition(async () => {
           try {
-            const result = await signInAction({ email, password });
+            const result = await signIn({ email, password });
             if (result.ok) {
               router.replace("/");
               router.refresh();

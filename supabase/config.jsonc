@@ -269,7 +269,9 @@
       // Number of characters used in the email OTP.
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
-      "otp_expiry": 3600,
+      // Urigod: 24 h, the lifetime of admin-made owner invite / password-reset links (D-29).
+      // GoTrue maximum. Set the same value in production (Auth > Email > OTP expiry).
+      "otp_expiry": 86400,
 
       // Use a production-ready SMTP server
       // "smtp": {

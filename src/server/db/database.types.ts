@@ -317,6 +317,9 @@ export type Database = {
           address: string | null;
           created_at: string;
           custom_domain: string | null;
+          custom_domain_checked_at: string | null;
+          custom_domain_message: string | null;
+          custom_domain_status: string | null;
           id: string;
           logo_url: string | null;
           name: string;
@@ -330,6 +333,9 @@ export type Database = {
           address?: string | null;
           created_at?: string;
           custom_domain?: string | null;
+          custom_domain_checked_at?: string | null;
+          custom_domain_message?: string | null;
+          custom_domain_status?: string | null;
           id?: string;
           logo_url?: string | null;
           name: string;
@@ -342,6 +348,9 @@ export type Database = {
           address?: string | null;
           created_at?: string;
           custom_domain?: string | null;
+          custom_domain_checked_at?: string | null;
+          custom_domain_message?: string | null;
+          custom_domain_status?: string | null;
           id?: string;
           logo_url?: string | null;
           name?: string;
@@ -505,6 +514,35 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      admin_remove_owner: { Args: { p_shop_id: string; p_user_id: string }; Returns: string };
+      admin_shop_overview: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          last_30_days: number;
+          shop_id: string;
+          total: number;
+          upcoming: number;
+        }[];
+      };
+      admin_shop_owners: {
+        Args: { p_shop_id?: string };
+        Returns: {
+          email: string;
+          last_sign_in_at: string;
+          password_set: boolean;
+          shop_id: string;
+          user_id: string;
+        }[];
+      };
+      admin_user_by_email: {
+        Args: { p_email: string };
+        Returns: {
+          is_platform_admin: boolean;
+          password_set: boolean;
+          shop_ids: string[];
+          user_id: string;
+        }[];
+      };
       cancel_booking_by_token: {
         Args: { p_shop_id: string; p_token: string };
         Returns: {
@@ -588,6 +626,7 @@ export type Database = {
       };
       has_shop_access: { Args: { p_shop_id: string }; Returns: boolean };
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
+      is_reserved_slug: { Args: { p_slug: string }; Returns: boolean };
       otp_verify: { Args: { p_code_hash: string; p_phone: string }; Returns: string };
       rate_limit_hit: {
         Args: { p_key: string; p_max: number; p_window_seconds: number };

@@ -2,6 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import type { DomainStatus } from "@/lib/admin-contract";
 import type { OwnerShop } from "@/lib/dashboard-contract";
 import { userDb } from "../db/server";
 import { serverEnv } from "../env";
@@ -20,6 +21,7 @@ interface ShopRow {
   logo_url: string | null;
   status: "active" | "inactive";
   custom_domain: string | null;
+  custom_domain_status: DomainStatus | null;
 }
 
 /**
@@ -52,7 +54,7 @@ export const getOwner = cache(async (): Promise<Owner | null> => {
 
   const { data: shop, error: shopError } = await db
     .from("shops")
-    .select("id, name, slug, logo_url, status, custom_domain")
+    .select("id, name, slug, logo_url, status, custom_domain, custom_domain_status")
     .eq("id", member.shop_id)
     .maybeSingle<ShopRow>();
   if (shopError) throw shopError;
@@ -70,7 +72,11 @@ export const getOwner = cache(async (): Promise<Owner | null> => {
       logoUrl: shop.logo_url,
       status: shop.status,
       siteUrl: shopSiteUrl(
-        { slug: shop.slug, customDomain: shop.custom_domain },
+        {
+          slug: shop.slug,
+          customDomain: shop.custom_domain,
+          domainStatus: shop.custom_domain_status,
+        },
         {
           rootDomain: env.ROOT_DOMAIN,
           requestHost,

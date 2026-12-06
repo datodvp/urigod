@@ -87,6 +87,27 @@ export function ownerSignInRules(p: { ipKey: string; email: string }): RateLimit
   ];
 }
 
+/**
+ * Super admin password sign-in (admin host): IP 10 per 15 minutes, then the
+ * email 5 per hour. Separate keys from ownerSignInRules, so owners and the
+ * admin never share a bucket; stricter per email because an admin account
+ * reaches every shop.
+ */
+export function adminSignInRules(p: { ipKey: string; email: string }): RateLimitRule[] {
+  return [
+    { key: `admin-login:15m:${p.ipKey}`, windowSec: 15 * MINUTE, max: 10 },
+    { key: `admin-login:1h:email:${p.email.trim().toLowerCase()}`, windowSec: HOUR, max: 5 },
+  ];
+}
+
+/**
+ * Setting a password after an invite / reset link (dashboard): 10 per signed-in
+ * user per hour. Light: the caller already proved the one-time link.
+ */
+export function setPasswordRules(userId: string): RateLimitRule[] {
+  return [{ key: `password:set:1h:user:${userId}`, windowSec: HOUR, max: 10 }];
+}
+
 /** The platform-wide SMS caps; hitting one should alert a human. */
 export function isGlobalSmsRule(rule: RateLimitRule): boolean {
   return rule.key.startsWith(SMS_GLOBAL_PREFIX);

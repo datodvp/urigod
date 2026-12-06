@@ -246,7 +246,13 @@ export async function runReminderJob(
     }
 
     const siteUrl = shopSiteUrl(
-      { slug: r.shop_slug, customDomain: r.shop_custom_domain },
+      // claim_due_reminders returns shop_custom_domain only when its status is
+      // "verified" (20261209000001_admin.sql), so a non-null value is verified.
+      {
+        slug: r.shop_slug,
+        customDomain: r.shop_custom_domain,
+        domainStatus: r.shop_custom_domain ? "verified" : null,
+      },
       deps.site,
     );
     const text = reminderSmsText(

@@ -9,9 +9,9 @@ Keep this in sync with the milestone checklist in `/README.md`.
 | 1   | Foundation: schema, RLS, seed, host routing, i18n, env, README                                    | ✅ done (`836a533`)   | docs: architecture.md, data-model.md |
 | 2   | Availability engine: pure logic, tests, exclusion constraint, transactional booking               | ✅ done (`836a533`)   | docs: availability-engine.md         |
 | 3   | Customer booking page: 3 paths, "any", OTP, 180-day device, confirmation, cancel link, SMS limits | ✅ done (`8200b64`)   | docs: features/customer-booking.md   |
-| 4   | Shop dashboard (`app.` host)                                                                      | ✅ done               | docs: features/shop-dashboard.md     |
-| 5   | Reminders                                                                                         | ✅ done (uncommitted) | docs: features/reminders.md          |
-| 6   | Super admin and domains (`admin.` host)                                                           | ⬜                    | see below                            |
+| 4   | Shop dashboard (`app.` host)                                                                      | ✅ done (`c5753cf`)   | docs: features/shop-dashboard.md     |
+| 5   | Reminders                                                                                         | ✅ done (`d85b4a1`)   | docs: features/reminders.md          |
+| 6   | Super admin and domains (`admin.` host)                                                           | ✅ done (uncommitted) | docs: features/super-admin.md        |
 | 7   | Pilot polish                                                                                      | ⬜                    | see below                            |
 
 ### Milestone 4: shop dashboard
@@ -26,7 +26,7 @@ Done. See features/shop-dashboard.md:
 
 Security review fixes are in `20261207000002_dashboard_hardening.sql`.
 
-Milestone 5 (reminders) is done; next is Milestone 6. Before the pilot, decide the production SMS provider and
+Milestones 5 and 6 are done; next is Milestone 7. Before the pilot, decide the production SMS provider and
 set the production Auth settings (password length 12+, captcha); see security.md.
 
 - Owner login with Supabase Auth (email + password; signup disabled; accounts created by admin).
@@ -58,9 +58,21 @@ Done. See features/reminders.md, D-25 … D-27:
 
 - `admin.` host. Create shops and owners, set slug, custom domain and status.
 - Custom domain provisioning via the Vercel domains API (HTTPS automatic).
+- Done. Migrations `20261209000001_admin.sql` and `20261209000002_admin_hardening.sql`; server
+  layer (admin auth, loaders, shop / owner / domain actions, invite + password links,
+  `DomainProvider` with Vercel and a local simulation, verified-domain rule for links, stale-domain
+  re-check); admin UI pages; dashboard `/auth/confirm` (button POST) and `/set-password`. See
+  docs/features/super-admin.md. Security review done, findings fixed except admin MFA (deferred to
+  Milestone 7; security.md "M6 review"). Verified: gates, race test, build, admin login and
+  overview in the browser.
+- Open: a live test of the Vercel API with a real token (needs the first deployment), production
+  Supabase auth settings (security.md).
 
 ### Milestone 7: pilot polish
 
+- **Admin MFA** (M6 security review, finding 2): Supabase Auth TOTP for platform admins,
+  `getPlatformAdmin` requires `aal2`. Until then the admin account uses a long, unique password.
+- Owner "change password" in the dashboard (today only right after an invite / reset link).
 - Rate limit on availability lookups, backups and PITR decision, HSTS.
 - Production SMS provider, monitoring and alerting (the `ALERT:` log lines).
 - Reminder job heartbeat: nothing alerts today when pg_cron never reaches the app (cron off,

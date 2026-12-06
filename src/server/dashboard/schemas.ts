@@ -8,7 +8,11 @@ import {
   timeToMinutes,
 } from "@/core/availability";
 import type { BookingStatus } from "@/core/booking/status";
-import type { CalendarQuery } from "@/lib/dashboard-contract";
+import {
+  PASSWORD_MAX_BYTES,
+  PASSWORD_MIN_LENGTH,
+  type CalendarQuery,
+} from "@/lib/dashboard-contract";
 
 /*
  * Zod schemas for every dashboard input (Server Actions and URL params).
@@ -179,4 +183,19 @@ export const saveShopProfileInput = z.object({
   address: optionalText(200),
   /** Normalized in the action (invalid → "invalid_phone"). */
   phone: optionalText(40),
+});
+
+// --- Password (invite / reset links) ---------------------------------------
+
+export const setPasswordInput = z.object({
+  password: z
+    .string()
+    .min(PASSWORD_MIN_LENGTH)
+    .refine((p) => new TextEncoder().encode(p).length <= PASSWORD_MAX_BYTES, "too long"),
+});
+
+/** Query of GET /auth/confirm (one-time link from the super admin). */
+export const confirmLinkQuery = z.object({
+  token_hash: z.string().regex(/^[A-Za-z0-9_-]{8,256}$/),
+  type: z.enum(["invite", "recovery"]),
 });

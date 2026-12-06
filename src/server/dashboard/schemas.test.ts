@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   addTimeOffInput,
+  confirmLinkQuery,
   manualBookingInput,
   parseCalendarQuery,
   saveServiceInput,
   saveShopProfileInput,
   saveStaffInput,
   setBookingStatusInput,
+  setPasswordInput,
   setStaffServicesInput,
   setWorkingHoursInput,
   signInInput,
@@ -216,5 +218,31 @@ describe("saveShopProfileInput", () => {
     expect(saveShopProfileInput.safeParse({ name: "a", address: "x".repeat(201) }).success).toBe(
       false,
     );
+  });
+});
+
+describe("setPasswordInput", () => {
+  it("needs 8+ characters and at most 72 UTF-8 bytes", () => {
+    expect(setPasswordInput.safeParse({ password: "1234567" }).success).toBe(false);
+    expect(setPasswordInput.safeParse({ password: "12345678" }).success).toBe(true);
+    expect(setPasswordInput.safeParse({ password: "a".repeat(72) }).success).toBe(true);
+    expect(setPasswordInput.safeParse({ password: "a".repeat(73) }).success).toBe(false);
+    // Georgian letters are 3 bytes each: 24 fit, 25 don't.
+    expect(setPasswordInput.safeParse({ password: "ა".repeat(24) }).success).toBe(true);
+    expect(setPasswordInput.safeParse({ password: "ა".repeat(25) }).success).toBe(false);
+  });
+});
+
+describe("confirmLinkQuery", () => {
+  it("accepts invite/recovery with a token hash and rejects everything else", () => {
+    const token_hash = "a".repeat(56);
+    expect(confirmLinkQuery.safeParse({ token_hash, type: "invite" }).success).toBe(true);
+    expect(confirmLinkQuery.safeParse({ token_hash, type: "recovery" }).success).toBe(true);
+    for (const type of ["magiclink", "signup", "email_change", "email", ""]) {
+      expect(confirmLinkQuery.safeParse({ token_hash, type }).success).toBe(false);
+    }
+    for (const bad of ["", "short", "a b".repeat(10), "<script>aaaa", "x".repeat(300)]) {
+      expect(confirmLinkQuery.safeParse({ token_hash: bad, type: "invite" }).success).toBe(false);
+    }
   });
 });
