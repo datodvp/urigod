@@ -393,3 +393,17 @@ LOCKED`) **before** the app sends. A failed send is logged by the app and not re
 - **Trade-offs:** A shop can't embed the booking page on its existing site. Revisit after the
   pilot with a per-shop allow-list: `Content-Security-Policy: frame-ancestors <shop's site>` on
   shop hosts only (set in the proxy per resolved shop), keeping `DENY` on the app and admin hosts.
+
+### D-39 Every table grant is explicit; never rely on Supabase's default privileges (deploy)
+
+- **Context:** The first production deploy answered 500: "permission denied for table shops".
+  The migrations had only revoked privileges and relied on Supabase's default privileges to give
+  anon / authenticated / service_role access to new public tables. The local CLI stack still
+  applies those defaults; new hosted projects don't.
+- **Decision:** `20261211000001_explicit_grants.sql` grants exactly the local privileges
+  (service_role DML on all tables; authenticated SELECT plus the column UPDATEs on shops /
+  bookings and DML on the catalog tables) and sets default privileges so future tables give
+  service_role DML. Every new table must grant authenticated explicitly (also D-33).
+- **How to check:** compare `has_table_privilege(role, table, priv)` for the three roles on the
+  local and the production database after each schema change (the migration was verified to
+  change nothing locally).

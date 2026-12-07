@@ -1,0 +1,9 @@
+# Files never uploaded by `vercel deploy` from this PC.
+# Local env files: .env.local would override the production variables during
+# the Vercel build, and .env.vercel-production holds the production secrets.
+.env*
+!.env.example
+.next
+node_modules
+supabase/.temp
+supabase/.branches
