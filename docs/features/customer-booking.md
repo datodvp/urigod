@@ -1,6 +1,6 @@
 # Customer booking site
 
-**Status:** done (commit `8200b64`) · **Milestone:** 3 · **Last updated:** 2026-12-06
+**Status:** done (commit `4e46bbc`) · **Milestone:** 3 · **Last updated:** 2026-12-06
 
 ## Specification
 
