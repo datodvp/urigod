@@ -11,8 +11,9 @@ checked: 14 public tables, all with RLS, cron jobs `urigod-reminders` and `urigo
 DEFINER functions callable by `authenticated`: `create_booking` for owner manual bookings,
 `has_shop_access` and `is_platform_admin` used by RLS policies). Auth settings set by hand.
 Vercel: project `urigod` on the personal Hobby account (the Hobby plan can't deploy the
-organization's private repo, so deploys run from this PC with `vercel deploy --prod`; `.vercelignore`
-keeps `.env*` out of the upload), 6 production variables, live at `https://urigod.vercel.app`
+organization's private repo; since 2026-12-08 the project deploys from the personal
+repository `github.com/datodvp/urigod` (git remote `origin`; the organization repo is the remote
+`org`): every push to `main` deploys to production; `.vercelignore` keeps `.env*` out of CLI uploads), 6 production variables, live at `https://urigod.vercel.app`
 (answers 404 there: that host is no shop). First request failed with 42501 until
 `20261211000001_explicit_grants.sql` (D-39); production privileges now equal local ones. Still to
 do: domain, admin user, Vault secrets, SMS provider, Pro plan before paying shops.
