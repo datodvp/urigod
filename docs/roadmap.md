@@ -4,15 +4,15 @@ Keep this in sync with the milestone checklist in `/README.md`.
 
 ## Milestones (from the brief)
 
-| #   | Milestone                                                                                         | Status                | Notes                                |
-| --- | ------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------ |
-| 1   | Foundation: schema, RLS, seed, host routing, i18n, env, README                                    | ✅ done (`836a533`)   | docs: architecture.md, data-model.md |
-| 2   | Availability engine: pure logic, tests, exclusion constraint, transactional booking               | ✅ done (`836a533`)   | docs: availability-engine.md         |
-| 3   | Customer booking page: 3 paths, "any", OTP, 180-day device, confirmation, cancel link, SMS limits | ✅ done (`8200b64`)   | docs: features/customer-booking.md   |
-| 4   | Shop dashboard (`app.` host)                                                                      | ✅ done (`c5753cf`)   | docs: features/shop-dashboard.md     |
-| 5   | Reminders                                                                                         | ✅ done (`d85b4a1`)   | docs: features/reminders.md          |
-| 6   | Super admin and domains (`admin.` host)                                                           | ✅ done (`1409a86`)   | docs: features/super-admin.md        |
-| 7   | Pilot polish                                                                                      | ✅ done (uncommitted) | docs: deployment.md, D-34 … D-37     |
+| #   | Milestone                                                                                         | Status              | Notes                                |
+| --- | ------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------ |
+| 1   | Foundation: schema, RLS, seed, host routing, i18n, env, README                                    | ✅ done (`836a533`) | docs: architecture.md, data-model.md |
+| 2   | Availability engine: pure logic, tests, exclusion constraint, transactional booking               | ✅ done (`836a533`) | docs: availability-engine.md         |
+| 3   | Customer booking page: 3 paths, "any", OTP, 180-day device, confirmation, cancel link, SMS limits | ✅ done (`8200b64`) | docs: features/customer-booking.md   |
+| 4   | Shop dashboard (`app.` host)                                                                      | ✅ done (`c5753cf`) | docs: features/shop-dashboard.md     |
+| 5   | Reminders                                                                                         | ✅ done (`d85b4a1`) | docs: features/reminders.md          |
+| 6   | Super admin and domains (`admin.` host)                                                           | ✅ done (`1409a86`) | docs: features/super-admin.md        |
+| 7   | Pilot polish                                                                                      | ✅ done (`846f3eb`) | docs: deployment.md, D-34 … D-37     |
 
 ### Milestone 4: shop dashboard
 
@@ -70,7 +70,7 @@ Done. See features/reminders.md, D-25 … D-27:
 
 ### Milestone 7: pilot polish
 
-Done (uncommitted). Contract `src/lib/pilot-contract.ts`, migration `20261210000001_pilot.sql`,
+Done (`846f3eb`). Contract `src/lib/pilot-contract.ts`, migration `20261210000001_pilot.sql`,
 D-34 … D-37, production checklist in deployment.md:
 
 - **Admin MFA:** Supabase TOTP; `getPlatformAdmin` requires `aal2`; `/mfa` enrolls on the first
