@@ -18,6 +18,7 @@ import {
 } from "@/lib/booking-contract";
 import { maskPhonesIn } from "@/lib/phone";
 import { getAvailability } from "@/server/availability";
+import { ipRateLimitKey } from "@/server/client-ip";
 import { toActionBookingError } from "@/server/booking-errors";
 import { createOnlineBooking } from "@/server/bookings";
 import { cancelBooking } from "@/server/cancel";
@@ -30,8 +31,8 @@ import {
 } from "@/server/customer-session";
 import { adminDb } from "@/server/db/admin";
 import { requestOtp, verifyOtp } from "@/server/otp";
-import { rateLimitAllows } from "@/server/rate-limit";
-import { bookingCreateRules } from "@/server/rate-limit-rules";
+import { firstBlockedRule, rateLimitAllows } from "@/server/rate-limit";
+import { availabilityRules, bookingCreateRules } from "@/server/rate-limit-rules";
 import { requestContext } from "@/server/request";
 
 /*
@@ -66,19 +67,30 @@ const availabilityInput = z.object({
   time: localTime.optional(),
 });
 
+/**
+ * Throws (the UI catches and offers a retry): "invalid_input", "rate_limited"
+ * (availabilityRules: IP 120 / minute, then 2000 / hour), "unavailable".
+ */
 export async function getAvailabilityAction(
   query: AvailabilityQueryInput,
 ): Promise<AvailabilityResult> {
   const parsed = availabilityInput.safeParse(query);
   if (!parsed.success) throw new Error("invalid_input");
-  let result: AvailabilityResult | null;
+  let result: AvailabilityResult | null | "rate_limited";
   try {
-    const { shop } = await requestContext();
-    result = shop ? await getAvailability({ shopId: shop.id, ...parsed.data }) : null;
+    const { shop, ip } = await requestContext();
+    if (!shop) {
+      result = null;
+    } else if (await firstBlockedRule(availabilityRules({ ipKey: ipRateLimitKey(ip) }))) {
+      result = "rate_limited";
+    } else {
+      result = await getAvailability({ shopId: shop.id, ...parsed.data });
+    }
   } catch (e) {
     logError("getAvailability", e);
     throw new Error("unavailable");
   }
+  if (result === "rate_limited") throw new Error("rate_limited");
   if (!result) throw new Error("unavailable");
   return result;
 }

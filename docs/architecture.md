@@ -25,7 +25,9 @@ a row in `public.shops`. A shop is reached by host:
    refreshes the Supabase session (`createServerClient` + `auth.getClaims()`), writes the new
    cookies into the request (so Server Components see them) and onto the rewrite response. This is
    needed because Server Components can't set cookies. It is not an auth check (see 4).
-2. **`src/app/s/[host]/layout.tsx`** (and the shop pages) call `shopForPage(params.host)` from
+2. **`src/app/s/[host]/layout.tsx`** (and the shop pages: the booking page in the `(book)` route
+   group with its own `loading.tsx`, `c/[token]` outside it; no `loading.tsx` may cover
+   `/c/[token]`, or an invalid token streams a 200 before `notFound()`) call `shopForPage(params.host)` from
    `src/server/request.ts`. That function:
    - resolves the shop from the **real Host header**, using `resolveShopByHost` in
      `src/server/shops.ts` (React `cache`, one query per request; only `status = 'active'`
@@ -51,10 +53,13 @@ a row in `public.shops`. A shop is reached by host:
    API in production, a local simulation in development). Contract: `src/lib/admin-contract.ts`;
    details: `docs/features/super-admin.md`.
 6. **Route handlers (`src/app/api/…`)** are reached on any host (the proxy matcher skips
-   `api/`), so they must authenticate themselves. The only one is
+   `api/`), so they must authenticate themselves (or reveal nothing). There are two:
    `POST /api/cron/reminders` (bearer `CRON_SECRET`, called by pg_cron via pg_net every 5 min;
    see `docs/features/reminders.md`; after the reminders the same tick re-checks up to 3 stale
-   custom domains, `refreshStaleDomains`, docs/features/super-admin.md). Everything user-facing
+   custom domains, `refreshStaleDomains`, docs/features/super-admin.md; a successful run records
+   the heartbeat in `public.job_heartbeats`), and `GET /api/health` (no auth, `no-store`; 200
+   `{"ok":true}` / 503 `{"ok":false}` from the reminder heartbeat, nothing else; for an external
+   uptime monitor; `src/app/api/health/route.ts`). Everything user-facing
    uses pages and Server Actions (the invite-link confirm step is a page + `confirmLinkAction`).
 
 ## Layers (enforced by convention and ESLint)
@@ -127,7 +132,14 @@ values live in `.env.local`, which is gitignored.
   async. Global `PageProps<"/route">` / `LayoutProps<…>` types come from `next typegen`
   (`npm run typecheck` runs it).
 - Client components get data through Server Actions (`"use server"`), not route handlers. The
-  cron route sets `dynamic = "force-dynamic"`, `runtime = "nodejs"`, `maxDuration = 60`.
+  cron route sets `dynamic = "force-dynamic"`, `runtime = "nodejs"`, `maxDuration = 60`; the
+  health route `force-dynamic` + `nodejs`.
+- **Security headers** come from `headers()` in `next.config.ts` for every path (`/:path*`, applied
+  to the incoming path before the proxy's host rewrite, so every host gets them):
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+  `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, and in
+  production only `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no
+  `preload`: shop custom domains belong to the shops). No CSP yet (docs/security.md, open items).
 
 ## Internationalization
 

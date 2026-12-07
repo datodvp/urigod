@@ -144,4 +144,6 @@ cookie, so classic dynamic rendering is simpler.
 - [x] 6. Super admin and domains: admin login, shops overview, create shop + owner invite links (no
       email), status, owner access links, custom domains through the Vercel API (local simulation in
       development); live Vercel test pending the first deployment
-- [ ] 7. Pilot polish
+- [x] 7. Pilot polish: admin two-step login (TOTP), owner password change, availability rate
+      limit, reminder heartbeat + `/api/health`, security headers, cancel-link 404, 360px summary bar;
+      production checklist in docs/deployment.md (real SMS provider still to add)

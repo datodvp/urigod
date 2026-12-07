@@ -4,7 +4,12 @@ import type { z } from "zod";
 import type { CommonError } from "@/lib/dashboard-contract";
 import { fail } from "../dashboard/action";
 import { logActionError } from "../dashboard/db-errors";
-import { getPlatformAdmin, type PlatformAdmin } from "./admin";
+import {
+  getPlatformAdmin,
+  getSignedInAdmin,
+  type PlatformAdmin,
+  type SignedInAdmin,
+} from "./admin";
 
 type Failure<E extends string = CommonError> = { ok: false; error: E };
 
@@ -40,4 +45,30 @@ export async function adminAction<S extends z.ZodType, R extends { ok: boolean }
   }
   if (result.ok) revalidatePath("/admin", "layout");
   return result;
+}
+
+/**
+ * Like adminAction, but for the MFA step itself (/mfa): the caller must be a
+ * signed-in platform admin on the admin host with a verified session of ANY
+ * assurance level (aal1 right after the password, or aal2), because the
+ * whole point is to reach aal2. Zod, logging and "unknown" as in adminAction;
+ * no revalidation (the UI navigates after success).
+ * Use ONLY for src/app/admin/actions/mfa.ts.
+ */
+export async function adminMfaAction<S extends z.ZodType, R extends { ok: boolean }>(
+  name: string,
+  schema: S,
+  rawInput: unknown,
+  run: (admin: SignedInAdmin, input: z.output<S>) => Promise<R>,
+): Promise<R | Failure> {
+  try {
+    const admin = await getSignedInAdmin();
+    if (!admin) return fail("unauthorized");
+    const parsed = schema.safeParse(rawInput);
+    if (!parsed.success) return fail("invalid_input");
+    return await run(admin, parsed.data);
+  } catch (e) {
+    logActionError(name, e, "admin");
+    return fail("unknown");
+  }
 }

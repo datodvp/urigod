@@ -17,6 +17,7 @@ order. **Never edit an applied migration. Add a new one.** After a schema change
 | `20261208000002_reminder_https.sql`      | M5 review: `trigger_reminder_job()` refuses non-https URLs (except local hosts)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `20261209000001_admin.sql`               | M6: `is_reserved_slug()` + CHECK `shops_slug_not_reserved`; `shops.custom_domain_status/_checked_at/_message` + domain shape/status CHECKs; `admin_shop_overview()`, `admin_shop_owners()` (service_role only); owner column grant on `shops` restated; first verified-only `claim_due_reminders()`; `shop_settings_valid()` EXECUTE revoked from public/anon                                                                                                                                                                                 |
 | `20261209000002_admin_hardening.sql`     | M6 review: `TRUNCATE/TRIGGER/REFERENCES` revoked from authenticated/anon on all public tables; `postgres` default privileges in `public` grant nothing to anon/authenticated (tables, sequences) and no `EXECUTE` to public/anon/authenticated; triggers `shop_members_not_platform_admin` / `platform_admins_not_shop_member`; `admin_remove_owner()`, `admin_user_by_email()` (service_role only); `claim_due_reminders()` (**current version**, verified + checked within 3 days); `is_reserved_slug()` (**current version**, longer list) |
+| `20261210000001_pilot.sql`               | M7: table `job_heartbeats` (service_role only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Conventions:
 
@@ -199,7 +200,14 @@ WITH =, weekday WITH =, tsrange(date '2000-01-01' + start_time, date '2000-01-01
 - `customer_sessions(customer_id, shop_id, token_hash unique, expires_at, created_at,
 last_used_at)`. `token_hash` = sha256 hex of the cookie token. Sessions are **bound to one
   shop**: a cookie replayed on another shop's host isn't accepted.
-- `rate_limits(key, window_start, count)`: fixed-window counters.
+- `rate_limits(key, window_start, count)`: fixed-window counters. Keys and limits are defined in
+  `src/server/rate-limit-rules.ts` (OTP, booking, login, admin MFA `admin-mfa:*`, password set /
+  change `password:*`, availability `availability:*`, reminder SMS); docs/security.md lists them.
+- `job_heartbeats(job text primary key check (job in ('reminders')), last_ok_at timestamptz)`
+  (Milestone 7, `20261210000001_pilot.sql`): last successful run of a scheduled job, upserted by
+  `POST /api/cron/reminders` (`src/server/heartbeat.ts`). Read by the admin layout banner and
+  `GET /api/health`; stale after 15 minutes (`HEARTBEAT_STALE_MINUTES`). One row per job, never
+  cleaned up. RLS on, no policies; only service_role has select / insert / update.
 
 They are cleaned up daily by `cleanup_expired()` (cron job `urigod-cleanup`, see Scheduled jobs).
 
@@ -588,13 +596,14 @@ because nothing is claimed before the route authorises the call).
 Local values; production is set by hand in the Supabase dashboard (Authentication settings), see
 security.md "Production auth settings".
 
-| Setting                           | Local                                                            | Why                                                                                               |
-| --------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `auth.enable_signup`              | `false`                                                          | owners are created by the admin only                                                              |
-| `auth.site_url`                   | `http://app.localhost:3000`                                      | dashboard                                                                                         |
-| `auth.additional_redirect_urls`   | `http://app.localhost:3000/**`, `http://admin.localhost:3000/**` | redirect allow-list                                                                               |
-| `auth.email.otp_expiry`           | `86400` (24 h, GoTrue maximum; was 3600)                         | lifetime of the one-time invite / password-reset links the admin generates (`generateLink`, D-29) |
-| `auth.email.enable_confirmations` | `false`                                                          | invited users are confirmed by verifying the invite link                                          |
+| Setting                                           | Local                                                            | Why                                                                                               |
+| ------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `auth.enable_signup`                              | `false`                                                          | owners are created by the admin only                                                              |
+| `auth.site_url`                                   | `http://app.localhost:3000`                                      | dashboard                                                                                         |
+| `auth.additional_redirect_urls`                   | `http://app.localhost:3000/**`, `http://admin.localhost:3000/**` | redirect allow-list                                                                               |
+| `auth.email.otp_expiry`                           | `86400` (24 h, GoTrue maximum; was 3600)                         | lifetime of the one-time invite / password-reset links the admin generates (`generateLink`, D-29) |
+| `auth.email.enable_confirmations`                 | `false`                                                          | invited users are confirmed by verifying the invite link                                          |
+| `auth.mfa.totp.enroll_enabled` / `verify_enabled` | `true` (Milestone 7)                                             | platform admins must use an authenticator app (aal2, D-34); owners don't use MFA                  |
 
 Changing `config.jsonc` needs `supabase stop` + `supabase start` (`db reset` does not reload auth
 settings). Check with `docker inspect supabase_auth_urigod` → `GOTRUE_MAILER_OTP_EXP=86400`.

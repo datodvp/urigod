@@ -174,6 +174,22 @@ export type Database = {
         };
         Relationships: [];
       };
+      job_heartbeats: {
+        Row: {
+          job: string;
+          last_ok_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          job: string;
+          last_ok_at: string;
+        };
+        Update: {
+          job?: string;
+          last_ok_at?: string;
+        };
+        Relationships: [];
+      };
       otp_codes: {
         Row: {
           attempts: number;

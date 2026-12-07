@@ -2,11 +2,14 @@
 
 import { RedirectType, redirect } from "next/navigation";
 import type { ActionResult, SetPasswordError, SetPasswordInput } from "@/lib/dashboard-contract";
-import { confirmEmailLink, setPassword } from "@/server/dashboard/password";
+import type { ChangePasswordError, ChangePasswordInput } from "@/lib/pilot-contract";
+import { ownerAction } from "@/server/dashboard/action";
+import { changePassword, confirmEmailLink, setPassword } from "@/server/dashboard/password";
+import { changePasswordInput } from "@/server/dashboard/schemas";
 
 /*
  * Invite / reset links and the password after them. Contract:
- * src/lib/dashboard-contract.ts. Logic lives in src/server/dashboard/password.ts.
+ * src/lib/dashboard-contract.ts (links) and src/lib/pilot-contract.ts (change). Logic lives in src/server/dashboard/password.ts.
  */
 
 /**
@@ -29,4 +32,14 @@ export async function setPasswordAction(
   input: SetPasswordInput,
 ): Promise<ActionResult<void, SetPasswordError>> {
   return setPassword(input);
+}
+
+/**
+ * Signed-in owner changes their password (current password required). This
+ * session stays signed in; other devices too (Supabase default).
+ */
+export async function changePasswordAction(
+  input: ChangePasswordInput,
+): Promise<ActionResult<void, ChangePasswordError>> {
+  return ownerAction("changePassword", changePasswordInput, input, changePassword);
 }

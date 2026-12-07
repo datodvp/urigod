@@ -6,12 +6,12 @@ change to auth, limits, tokens or permissions.
 
 ## Trust boundaries
 
-| Actor             | How they reach data                                    | Guard                                                                                                                                                                             |
-| ----------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Customer (public) | Server Components and Server Actions on the shop host  | the server resolves the shop from the **Host header** (`requestContext` / `shopForPage`); `adminDb()` queries are always `.eq("shop_id", shop.id)`; Zod on every action input     |
-| Shop owner        | `userDb()` session (Milestone 4)                       | RLS `has_shop_access(shop_id)` + column grants + `bookings_status_guard`; replace-style writes via SECURITY INVOKER RPCs `set_working_hours` / `set_staff_services` (RLS applies) |
-| Super admin       | Server Components and Server Actions on the admin host | server-side check that the verified user is in `platform_admins`, then the service-role client (`adminDb()`); no admin RLS policies (D-30); Zod on every input                    |
-| anon key          | none                                                   | all grants revoked on tables and functions (checked: denied)                                                                                                                      |
+| Actor             | How they reach data                                    | Guard                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Customer (public) | Server Components and Server Actions on the shop host  | the server resolves the shop from the **Host header** (`requestContext` / `shopForPage`); `adminDb()` queries are always `.eq("shop_id", shop.id)`; Zod on every action input                              |
+| Shop owner        | `userDb()` session (Milestone 4)                       | RLS `has_shop_access(shop_id)` + column grants + `bookings_status_guard`; replace-style writes via SECURITY INVOKER RPCs `set_working_hours` / `set_staff_services` (RLS applies)                          |
+| Super admin       | Server Components and Server Actions on the admin host | server-side check that the verified user has an `aal2` session (password + TOTP) and is in `platform_admins`, then the service-role client (`adminDb()`); no admin RLS policies (D-30); Zod on every input |
+| anon key          | none                                                   | all grants revoked on tables and functions (checked: denied)                                                                                                                                               |
 
 - **Owners can bypass the app.** The owner's Supabase session cookie is not httpOnly, and the
   publishable key is public, so an owner (or script running in their browser) can call PostgREST
@@ -88,12 +88,28 @@ Proven by `npm run test:race`. Details are in data-model.md.
   re-checked against that shop before use. The client never sends a shop id.
 - **Sign-out** (`signOutAction`): `auth.signOut({ scope: "local" })` (this device only), then
   `redirect("/login")`.
+- **Password change** (Milestone 7, `changePasswordAction` in
+  `src/app/dashboard/actions/password.ts` → `changePassword` in `src/server/dashboard/password.ts`,
+  through `ownerAction`): Zod `changePasswordInput` (new password `PASSWORD_MIN_LENGTH` chars …
+  72 UTF-8 bytes; current password 1 … 72 bytes) → `invalid_input`; `changePasswordRules`
+  (5 / user / hour, every attempt counts) → `rate_limited`; then
+  `auth.updateUser({ password, current_password })` on the owner's own session. **GoTrue checks
+  the current password itself** (`auth.email.require_current_password = true` in
+  `supabase/config.jsonc`; production: "Require current password on update" in the dashboard):
+  `current_password_invalid` / `current_password_required` → `wrong_password`,
+  `weak_password`, `same_password`, 429 → `rate_limited` (`changePasswordErrorFor` in
+  `src/server/dashboard/password-errors.ts`). This GoTrue setting is the real guard: the access
+  token is in a non-httpOnly cookie, and `PUT /auth/v1/user` can be called directly with it, so
+  app-side checks alone would protect nothing (M7 review, finding 1). Sessions opened by an invite
+  / recovery link are exempt in GoTrue (verified), which is what `setPassword` relies on. Other
+  devices stay signed in (Supabase default; open item).
 
 ## Super admin (Milestone 6)
 
 - **Access model (D-30):** the admin signs in with Supabase Auth email + password on the admin
-  host. On every page and action the server verifies the JWT (`auth.getClaims()`) and checks that
-  the user id is in `public.platform_admins` (`requirePlatformAdmin` / `getPlatformAdmin` in
+  host, then with a TOTP code (Milestone 7). On every page and action the server verifies the JWT
+  (`auth.getClaims()`), requires the claim `aal = "aal2"`, and checks that the user id is in
+  `public.platform_admins` (`requirePlatformAdmin` / `getPlatformAdmin` in
   `src/server/admin/admin.ts`); only then does it use the **service-role client**, because the
   admin works across shops. There are **no RLS policies for platform admins**: an admin's own JWT
   has exactly the rights of any `authenticated` user in PostgREST (verified: the seed admin's JWT
@@ -154,15 +170,17 @@ Proven by `npm run test:race`. Details are in data-model.md.
 
 `supabase/config.jsonc` only configures the local stack. In the production project set:
 
-| Setting                             | Value                                                                                                    |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Allow new users to sign up          | off (`enable_signup = false`)                                                                            |
-| Site URL                            | `https://app.urigod.ge`                                                                                  |
-| Redirect URLs                       | `https://app.urigod.ge/**`, `https://admin.urigod.ge/**` (no localhost, no wildcard hosts)               |
-| Email OTP expiration (`otp_expiry`) | `86400` (24 h; the GoTrue maximum, invite/recovery link lifetime)                                        |
-| Confirm email                       | off (`enable_confirmations = false`; an invite link confirms the address)                                |
-| Minimum password length             | 12+ (local is 8; open item)                                                                              |
-| Email templates / SMTP              | not needed: no email is sent (D-29). Keep Supabase's built-in mailer unused (it is heavily rate-limited) |
+| Setting                             | Value                                                                                                                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Allow new users to sign up          | off (`enable_signup = false`)                                                                                                                                                   |
+| Site URL                            | `https://app.urigod.ge`                                                                                                                                                         |
+| Redirect URLs                       | `https://app.urigod.ge/**`, `https://admin.urigod.ge/**` (no localhost, no wildcard hosts)                                                                                      |
+| Email OTP expiration (`otp_expiry`) | `86400` (24 h; the GoTrue maximum, invite/recovery link lifetime)                                                                                                               |
+| MFA → TOTP (authenticator app)      | enabled (enroll + verify), matching `auth.mfa.totp` in `supabase/config.jsonc`. Required: without it no admin can reach `aal2`                                                  |
+| Require current password on update  | on (`auth.email.require_current_password`; Authentication → Providers → Email). Without it any access token changes the password via `PUT /auth/v1/user` (M7 review, finding 1) |
+| Confirm email                       | off (`enable_confirmations = false`; an invite link confirms the address)                                                                                                       |
+| Minimum password length             | 12+ (local is 8; open item)                                                                                                                                                     |
+| Email templates / SMTP              | not needed: no email is sent (D-29). Keep Supabase's built-in mailer unused (it is heavily rate-limited)                                                                        |
 
 The confirm route is on the dashboard host (`/auth/confirm`), so the app URL in the generated
 links must be the production `https://app.urigod.ge`.
@@ -171,8 +189,23 @@ links must be the production `https://app.urigod.ge`.
 
 - **Admin check** (`getPlatformAdmin`, React `cache`): the request Host must classify as
   `admin` (defence in depth: an admin Server Action id posted to another host is refused), then
-  `auth.getClaims()` (verified JWT), then a `platform_admins` row (service role). Pages call
-  `requirePlatformAdmin()` (→ `/login`), actions run through `adminAction` (→ `unauthorized`).
+  `auth.getClaims()` (verified JWT), then the claim `aal` must be `aal2`, then a
+  `platform_admins` row (service role). Pages call `requirePlatformAdmin()` (aal1 admin →
+  `/mfa`, anyone else → `/login`), actions run through `adminAction` (→ `unauthorized`).
+- **Admin MFA (TOTP, Milestone 7)**: a password-only admin session is `aal1` and can reach only
+  `/mfa` and the two MFA actions (`adminMfaEnrollAction`, `adminMfaVerifyAction`, wrapper
+  `adminMfaAction`: admin host + verified JWT with `aal1` or `aal2` + `platform_admins`).
+  Enroll: `adminMfaEnrollRules` (user 5 / 15 min) → `rate_limited`; deletes the caller's
+  unverified TOTP factors, then enrolls (`already_enrolled` when a verified one exists; the
+  secret / QR are returned only to the admin and never logged). Verify: code exactly 6 digits,
+  `adminMfaRules` (IP 20 / 15 min → user 5 / 15 min), factor via `pickVerifyFactor` (must be one
+  of the caller's own; once a verified factor exists only verified ones count, a client-sent
+  unverified id is ignored), then `mfa.challengeAndVerify` on the cookie client → `aal2`
+  cookies, then the caller's other unverified factors are removed (best effort); wrong / expired
+  code → `invalid_code`. GoTrue signs other sessions out when a factor is verified. No recovery codes:
+  a lost phone is reset by deleting the factor in the SQL editor (docs/features/super-admin.md).
+  The aal claim is checked in TS only: the admin's JWT has no extra DB rights anyway (no admin
+  RLS policies, D-30).
   The proxy refreshes the session on the admin host exactly as on the app host. Admin and owner
   sessions are separate because the cookies are host-only.
 - **Admin sign-in** reuses the owner flow (`passwordSignIn` in `src/server/dashboard/auth.ts`)
@@ -210,16 +243,17 @@ links must be the production `https://app.urigod.ge`.
   invite / recovery link in the last 15 minutes** (JWT `amr` contains method `otp` — what GoTrue
   records for `verifyOtp` with both link types, verified locally; `recovery` / `invite` are also
   accepted — with a timestamp ≤ 15 min old, `isFreshLinkSession` in
-  `src/server/dashboard/link-session.ts`), else `link_required`. A normal password session
-  (`amr` method `password`) can't change the password, so a stolen or unattended owner session
-  can't lock the owner out. Consequence: owners can't change their password from the dashboard
-  yet; they ask the admin for a reset link. Also: an owner membership (else signed out,
+  `src/server/dashboard/link-session.ts`), else `link_required`. This app-side rule only
+  shapes the UI flow; what actually stops a stolen or unattended password session (`amr`
+  `password`) from changing the password is GoTrue's `require_current_password` (it exempts only
+  link / OTP sessions). A signed-in owner changes the password with the separate
+  `changePasswordAction` (current password required, see "Owner session flow"). Also: an owner membership (else signed out,
   `no_shop`), 8+ characters and ≤ 72 UTF-8 bytes (bcrypt limit; `PASSWORD_MIN_LENGTH` in
   `src/lib/dashboard-contract.ts` mirrors `minimum_password_length`; production should raise both
   to 12+), `setPasswordRules` 10 / user / hour.
 - **Admin trust:** the admin can reset any owner's password by design (they hand out the link).
-  Treat the admin account as the most powerful login: use a long, unique password (MFA is a
-  Milestone 7 item). `VERCEL_TOKEN` has team-wide power over Vercel (domains, deployments, env):
+  Treat the admin account as the most powerful login: a long, unique password plus TOTP
+  (required since Milestone 7). `VERCEL_TOKEN` has team-wide power over Vercel (domains, deployments, env):
   treat it like `SUPABASE_SECRET_KEY` (server env only, never logged, rotate if leaked).
 - **Verified-domain rule for links:** `shopSiteUrl()` (`src/server/dashboard/site-url.ts`) uses a
   custom domain only when `custom_domain_status = 'verified'`; the dashboard's "open site", the
@@ -406,17 +440,21 @@ first blocked rule stops the check, so later (more personal) buckets aren't char
 buckets go first, which means an attacker blocked by the IP cap can't burn a victim's per-phone
 quota.
 
-| Action            | Rules (in order)                                                                                                                    |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Send OTP SMS      | platform `sms:global:1h` 300/h, `sms:global:1d` 2000/day (a hit logs `ALERT:`) → shop 60/h → IP 20/h → phone 1/60 s, 5/h, 10/day    |
-| Verify OTP        | IP 30/h → phone 15/day                                                                                                              |
-| Create booking    | customer 10/h                                                                                                                       |
-| Upcoming bookings | SQL cap: 3 upcoming **online** bookings per customer per shop (`too_many_bookings`)                                                 |
-| Owner sign-in     | IP `login:15m:{ipKey}` 10/15 min → email `login:1h:email:{email}` 10/h (every attempt counts; `ownerSignInRules`)                   |
-| Admin sign-in     | IP `admin-login:15m:{ipKey}` 10/15 min → email `admin-login:1h:email:{email}` 5/h (`adminSignInRules`)                              |
-| Set password      | user `password:set:1h:user:{userId}` 10/h (`setPasswordRules`, after an invite / reset link)                                        |
-| Manual booking    | shop `booking:manual:1d:shop:{shopId}` 200/day (`manualBookingRules`, error `rate_limited`)                                         |
-| Reminder SMS      | platform `sms:reminder:global:1d` 5000/day → shop `sms:reminder:shop:{shopId}:1d` 500/day (`reminderSmsRules`; a hit logs `ALERT:`) |
+| Action            | Rules (in order)                                                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Send OTP SMS      | platform `sms:global:1h` 300/h, `sms:global:1d` 2000/day (a hit logs `ALERT:`) → shop 60/h → IP 20/h → phone 1/60 s, 5/h, 10/day                |
+| Verify OTP        | IP 30/h → phone 15/day                                                                                                                          |
+| Create booking    | customer 10/h                                                                                                                                   |
+| Upcoming bookings | SQL cap: 3 upcoming **online** bookings per customer per shop (`too_many_bookings`)                                                             |
+| Owner sign-in     | IP `login:15m:{ipKey}` 10/15 min → email `login:1h:email:{email}` 10/h (every attempt counts; `ownerSignInRules`)                               |
+| Admin sign-in     | IP `admin-login:15m:{ipKey}` 10/15 min → email `admin-login:1h:email:{email}` 5/h (`adminSignInRules`)                                          |
+| Set password      | user `password:set:1h:user:{userId}` 10/h (`setPasswordRules`, after an invite / reset link)                                                    |
+| Change password   | user `password:change:1h:user:{userId}` 5/h (`changePasswordRules`, signed-in owner, every attempt counts)                                      |
+| Admin TOTP enroll | user `admin-mfa-enroll:15m:user:{userId}` 5/15 min (`adminMfaEnrollRules`)                                                                      |
+| Admin TOTP verify | IP `admin-mfa:15m:{ipKey}` 20/15 min → user `admin-mfa:15m:user:{userId}` 5/15 min (`adminMfaRules`)                                            |
+| Availability      | IP `availability:1m:{ipKey}` 120/min → IP `availability:1h:{ipKey}` 2000/h (`availabilityRules`; `getAvailabilityAction` throws `rate_limited`) |
+| Manual booking    | shop `booking:manual:1d:shop:{shopId}` 200/day (`manualBookingRules`, error `rate_limited`)                                                     |
+| Reminder SMS      | platform `sms:reminder:global:1d` 5000/day → shop `sms:reminder:shop:{shopId}:1d` 500/day (`reminderSmsRules`; a hit logs `ALERT:`)             |
 
 **Owner sign-in limits are a UX layer, not the brute-force guard.** GoTrue's
 `POST /auth/v1/token?grant_type=password` is public (publishable key) and can be called directly,
@@ -440,6 +478,22 @@ IP key (`src/server/client-ip.ts`):
 - taken from the first `x-forwarded-for` entry, else `x-real-ip` (Vercel sets both at the edge);
 - IPv4 is used as-is, IPv6 is bucketed by **/64**;
 - a missing or garbage IP goes to the shared strict bucket `ip:unknown`.
+
+## HTTP headers and health endpoint (Milestone 7)
+
+- `next.config.ts` `headers()` adds to every path: `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY` (no page may be
+  framed: clickjacking on the admin / dashboard), `Permissions-Policy: camera=(), microphone=(),
+geolocation=()`. In production only (`NODE_ENV === "production"`):
+  `Strict-Transport-Security: max-age=31536000`, **without** `includeSubDomains` and `preload`,
+  because shops serve on custom domains whose other subdomains we don't control. Verified locally
+  with curl on `demo.localhost` and `/api/health`. Pages that set their own `referrer` metadata
+  (e.g. `/auth/confirm`: `no-referrer`) keep the stricter value via the meta tag.
+- **No Content-Security-Policy yet** (open item): needs nonces for Next's inline scripts.
+- `GET /api/health` (any host, no auth, `no-store`) returns only `{"ok":true}` (200) or
+  `{"ok":false}` (503) from the reminder heartbeat (`public.job_heartbeats`, service role only).
+  It reveals whether reminders run, nothing else (no timestamps, no errors). It is one cheap
+  primary-key read; it isn't rate limited.
 
 ## Input validation
 
@@ -511,7 +565,8 @@ A security review of Milestone 5 (reminders) found these. The reminder URL https
    fixed in `20261208000002_reminder_https.sql`: `trigger_reminder_job()` refuses non-https
    `reminder_job_url` values (local hosts excepted) and logs `ALERT:`.
 8. **There is no alert when the job never reaches the app** (cron off, URL wrong, app down) →
-   open item, see below and roadmap Milestone 7.
+   resolved in Milestone 7: heartbeat `public.job_heartbeats`, admin banner and `GET /api/health`
+   (docs/features/reminders.md).
 9. **The route answers 503 `not_configured` before checking the bearer**, so an anonymous caller
    can tell whether `CRON_SECRET` is set → accepted (tiny information; useful for debugging).
 10. **`service_role` can read `vault.decrypted_secrets`** → Supabase default, accepted (that
@@ -530,8 +585,8 @@ are in `20261209000002_admin_hardening.sql` (D-33), app parts in `src/server/adm
    refuses `shop_members` rows for admins (`platform_admin_not_allowed`). No recovery token is
    generated just to learn a user id any more; only `error.code === "email_exists"` counts as
    "exists".
-2. **No MFA on the admin account** (important, deferred) → Milestone 7 (Supabase TOTP, `aal2`);
-   until then a long, unique admin password (Open items, roadmap).
+2. **No MFA on the admin account** (important, deferred) → resolved in Milestone 7: Supabase
+   Auth TOTP, `getPlatformAdmin` requires `aal2`, enrollment on first login (`/mfa`).
 3. **Verified domains were never re-checked** (important) → `refreshStaleDomains` runs on every
    reminder cron tick (24 h staleness, 3 per tick, bounded time), and `claim_due_reminders()`
    uses a custom domain only when verified **and** checked within 3 days.
@@ -551,27 +606,79 @@ are in `20261209000002_admin_hardening.sql` (D-33), app parts in `src/server/adm
 10. **Reserved slugs were incomplete** → added `ns`, `ns1`, `ns2`, `mx`, `ftp`, `m`, `email`,
     `billing`, `vercel`, `www1`, `webmail` (SQL `is_reserved_slug()` and `src/lib/slug.ts`).
 
+### M7 review
+
+A security review of Milestone 7 (admin MFA, owner password change, heartbeat, headers) found
+these.
+
+1. **GoTrue changed passwords without the current password** (high): `PUT /auth/v1/user` with
+   only an access token (readable from the non-httpOnly cookie) skipped both the app's
+   current-password check and the 15-minute link rule → fixed:
+   `auth.email.require_current_password = true` (`supabase/config.jsonc`, production dashboard
+   setting in "Production auth settings"); `changePassword` sends `current_password` and maps
+   `current_password_invalid` → `wrong_password`; the throw-away pre-check client was removed.
+   Verified against local GoTrue v2.199.0 with a throw-away user (deleted afterwards): invite link
+   → `verifyOtp` → `updateUser({ password })` without current password → ok; recovery link →
+   same → ok; password session without current password → 400 `current_password_required`
+   (also via a raw `PUT /auth/v1/user`); wrong current → 400 `current_password_invalid`; right
+   current → ok, new password signs in, old one is refused; same password → 422
+   `same_password`; short → 422 `weak_password`.
+2. **`adminMfaRules` is a UX layer, not the brute-force guard.** An `aal1` access token can call
+   GoTrue's `/factors/{id}/challenge` and `/verify` directly. Reaching that point needs the
+   admin's password; after that, the remaining guard is GoTrue's own per-IP limit on MFA
+   challenge / verify (setting `MFA_RATE_LIMIT_CHALLENGE_AND_VERIFY`, env
+   `GOTRUE_MFA_RATE_LIMIT_CHALLENGE_AND_VERIFY`; the name is confirmed in the local GoTrue
+   v2.199.0 binary, the default value is not: commonly cited as 15 per minute). Locally it did not
+   trigger: 40 wrong codes in a row from one IP got no 429 (no `GOTRUE_RATE_LIMIT_HEADER` set, so
+   the per-IP key may not resolve locally). Check the production project's Auth rate limits
+   before the pilot. At about 15 tries per minute a 6-digit code still takes weeks of
+   guessing on average, and the admin password must leak first.
+3. **First-enrollment trust window:** until the admin enrolls, anyone with the password can enroll
+   their own authenticator and reach `aal2`. Enroll right after creating the admin, from a
+   trusted device, then check that `auth.mfa_factors` has exactly one verified factor for the
+   admin (SQL in docs/deployment.md step 1 and docs/features/super-admin.md).
+4. **A client-sent unverified factor id was accepted next to a verified factor** (low) →
+   `pickVerifyFactor` accepts an unverified id only while the user has no verified TOTP factor;
+   after a successful enrollment verify the remaining unverified factors are removed.
+5. **Enrollment had no rate limit** (low) → `adminMfaEnrollRules` (5 / user / 15 min,
+   `rate_limited`).
+6. **A stolen `aal2` session can enroll an extra factor** (GoTrue allows up to
+   `max_enrolled_factors` = 10) and keep access after the real admin's password is changed.
+   Mitigation: the factor-count check above, run from time to time; on suspicion delete the
+   extra factors and `auth.sessions` rows for the admin (SQL in super-admin.md).
+7. **Access tokens outlive sign-out and factor removal:** an `aal2` access token stays valid
+   until its JWT expires (`jwt_expiry`, 1 h by default), even after sign-out or deleting the
+   factor, when `getClaims()` verifies the JWT locally (asymmetric signing keys; with a
+   symmetric key it asks the Auth server, which also checks the session). Removing the user from
+   `platform_admins` does take effect on the next request (that check reads the DB every time).
+   Accepted; keep `jwt_expiry` at its default or lower, and remove the `platform_admins` row
+   first when locking an admin out.
+8. **Shared server-IP GoTrue sign-in bucket:** every dashboard and admin sign-in is made by the
+   Next.js server, so they all share one GoTrue per-IP `sign_in_sign_ups` bucket (local 30 per
+   5 min). Anyone hammering the sign-in forms can block sign-ins platform-wide for minutes (the
+   app's own IP / email buckets stop most of it before GoTrue is called, but not all). Production:
+   raise `sign_in_sign_ups` in the Supabase dashboard and consider Supabase Auth captcha
+   (Cloudflare Turnstile, free).
+
 ## Open items
 
 - A real SMS provider (the user's choice), probably with delivery-failure monitoring.
 - Reminder delivery failures are only logged (at-most-once, D-26); no alerting yet.
-- No alert when the reminder job never reaches the app (pg_cron disabled, wrong Vault URL or
-  secret, app down): pg_net failures only show in `net._http_response`. Idea: a heartbeat, where
-  the route records its last successful run and an external uptime check or the admin page flags
-  it when that is older than 15 minutes (Milestone 7).
+- The reminder heartbeat (Milestone 7) only alerts if someone looks: set up a free external
+  uptime monitor on `https://app.urigod.ge/api/health` before the pilot (alert on non-200).
 - Production: create the Vault secrets `reminder_job_url` / `reminder_job_secret` and set
   `CRON_SECRET` to the same value, else no reminders are sent (the job is a silent no-op).
-- A rate limit on `getAvailabilityAction` (Milestone 7). It's read-only but costs DB queries.
 - Backups: Supabase daily backups on the paid plan / PITR. Decide before the pilot (Milestone 7).
 - HTTPS: provided by Vercel, including custom domains (certificates are issued once DNS points to
-  Vercel). Set the HSTS header (Milestone 7).
-- **Admin MFA** (Supabase Auth TOTP, require `aal2` in `getPlatformAdmin`): Milestone 7. Until
-  then the admin account must use a long, unique password (it can reset any owner's password).
+  Vercel). HSTS is set in production (1 year, no `includeSubDomains`).
+- No Content-Security-Policy header yet (needs per-request nonces for Next's inline scripts).
+- Admin MFA has no recovery codes and no "trusted device"; a lost phone is reset by SQL
+  (docs/features/super-admin.md). Production must enable TOTP in the Supabase dashboard.
 - A broken custom domain is detected within about 24 h (stale re-check, at most 3 domains per
   5-minute tick); until then links may point at it. SQL drops it from SMS links 3 days after
   the last successful check.
-- Owners can't change their password from the dashboard (only right after an invite / reset
-  link, `link_required` otherwise); they ask the admin for a reset link.
+- After an owner changes their password, their other devices stay signed in (Supabase default;
+  a "sign out everywhere" would need `signOut({ scope: "others" })`).
 - Orphaned files in the `media` bucket: the server deletes the previous object best effort; if that
   delete fails (logged as `[dashboard removeMediaObject] failed`) the file stays. No sweeper yet.
 - Owner self-service "forgot password" (needs an email provider, see D-18). Until then the admin

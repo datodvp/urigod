@@ -258,7 +258,7 @@ export function BookingFlow({
     <div className="flex flex-col gap-4">
       <nav
         aria-label={t("yourChoice")}
-        className="sticky top-0 z-10 -mx-4 -mt-4 flex items-start gap-2 border-b border-neutral-200 bg-white/95 px-4 py-2 backdrop-blur"
+        className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center gap-1.5 border-b border-neutral-200 bg-white/95 px-4 py-2 backdrop-blur"
       >
         <button
           type="button"
@@ -279,12 +279,13 @@ export function BookingFlow({
           </svg>
         </button>
         {path.some((field) => chipValue[field]) ? (
-          <ul className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+          // One row even at 360 px: chips shrink and truncate (full value in title / aria-label).
+          <ul className="flex min-w-0 flex-1 flex-nowrap gap-1">
             {path.map((field) => {
               const value = chipValue[field];
               if (!value) return null;
               return (
-                <li key={field} className="min-w-0">
+                <li key={field} className="min-w-0 shrink">
                   <button
                     type="button"
                     disabled={pending}
@@ -294,13 +295,14 @@ export function BookingFlow({
                     }}
                     aria-current={step === field ? "step" : undefined}
                     aria-label={t("change", { value })}
-                    className="flex min-h-11 max-w-full items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 text-sm active:bg-neutral-100 aria-[current=step]:border-neutral-900 aria-[current=step]:bg-neutral-900 aria-[current=step]:text-white"
+                    title={value}
+                    className="flex min-h-11 max-w-full items-center gap-1 rounded-full border border-neutral-300 bg-white px-2.5 text-sm active:bg-neutral-100 aria-[current=step]:border-neutral-900 aria-[current=step]:bg-neutral-900 aria-[current=step]:text-white sm:px-3"
                   >
                     <span className="truncate">{value}</span>
                     <svg
                       aria-hidden
                       viewBox="0 0 24 24"
-                      className="size-3.5 shrink-0 opacity-60"
+                      className="hidden size-3.5 shrink-0 opacity-60 sm:block"
                       fill="none"
                       stroke="currentColor"
                       strokeWidth={2}

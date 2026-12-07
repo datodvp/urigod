@@ -11,6 +11,7 @@ and how. Keep it current: see the documentation rule in `/CLAUDE.md`.
 | [security.md](security.md)                                   | touch auth, OTP, sessions, tokens, rate limits, permissions, or anything public         |
 | [decisions.md](decisions.md)                                 | want to know why something is the way it is (decision log)                              |
 | [roadmap.md](roadmap.md)                                     | want milestone status, open items and what comes next                                   |
+| [deployment.md](deployment.md)                               | set up production: Supabase, Vercel, monitoring, the SMS provider slot                  |
 | [features/customer-booking.md](features/customer-booking.md) | work on the customer booking site (Milestone 3)                                         |
 | [features/shop-dashboard.md](features/shop-dashboard.md)     | work on the shop owner dashboard (Milestone 4)                                          |
 | [features/reminders.md](features/reminders.md)               | work on reminder SMS, the cron route or pg_cron → app calls (Milestone 5)               |

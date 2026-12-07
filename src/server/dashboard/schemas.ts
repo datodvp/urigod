@@ -185,13 +185,18 @@ export const saveShopProfileInput = z.object({
   phone: optionalText(40),
 });
 
-// --- Password (invite / reset links) ---------------------------------------
+// --- Password (invite / reset links, change) -------------------------------
 
-export const setPasswordInput = z.object({
-  password: z
-    .string()
-    .min(PASSWORD_MIN_LENGTH)
-    .refine((p) => new TextEncoder().encode(p).length <= PASSWORD_MAX_BYTES, "too long"),
+const fitsBcrypt = (p: string) => new TextEncoder().encode(p).length <= PASSWORD_MAX_BYTES;
+const newPassword = z.string().min(PASSWORD_MIN_LENGTH).refine(fitsBcrypt, "too long");
+
+export const setPasswordInput = z.object({ password: newPassword });
+
+/** Signed-in owner changes their password (Milestone 7, src/lib/pilot-contract.ts). */
+export const changePasswordInput = z.object({
+  /** Any non-empty value up to the bcrypt limit; checked against Auth, not length rules. */
+  currentPassword: z.string().min(1).refine(fitsBcrypt, "too long"),
+  newPassword,
 });
 
 /** Query of GET /auth/confirm (one-time link from the super admin). */

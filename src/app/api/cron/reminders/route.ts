@@ -1,6 +1,7 @@
 import { maskPhonesIn } from "@/lib/phone";
 import { refreshStaleDomains } from "@/server/domains/refresh-stale";
 import { serverEnv } from "@/server/env";
+import { recordHeartbeat } from "@/server/heartbeat";
 import {
   ReminderMisconfiguredError,
   ReminderSmsUnavailableError,
@@ -26,6 +27,13 @@ import { cronSecretProblem, isAuthorizedCronRequest } from "@/server/reminders-a
  * finding 3) if the run took < 30 s: no new check after 10 s, each check
  * capped at 10 s, so the tick ends by ~50 s (maxDuration 60). It never changes
  * the response and never throws.
+ *
+ * Every tick that passed the secret / auth / config checks and finished the
+ * reminder run (200, even with 0 SMS) records the heartbeat ("reminders",
+ * now) in public.job_heartbeats (Milestone 7: proves pg_cron → pg_net → app →
+ * DB works; GET /api/health and the admin banner read it). 500 runs
+ * (misconfigured, sms_unavailable, failed) don't, so they turn stale and
+ * alert after 15 min. A failure to record is logged (ALERT), never fatal.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,8 +58,21 @@ export async function POST(request: Request): Promise<Response> {
 
   const started = Date.now();
   const response = await runReminders(started);
+  if (response.ok) await heartbeat();
   await recheckDomains(started);
   return response;
+}
+
+/** Records the reminder heartbeat; logs, never throws. */
+async function heartbeat(): Promise<void> {
+  try {
+    await recordHeartbeat("reminders", new Date());
+  } catch (e) {
+    console.error(
+      "ALERT: reminder heartbeat not recorded",
+      e instanceof Error ? e.message : String(e),
+    );
+  }
 }
 
 /** Re-checks stale custom domains in the time left; logs, never throws. */

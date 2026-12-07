@@ -12,6 +12,7 @@ import {
 import { LocaleSwitcher } from "@/components/LocaleSwitcher";
 import type { SettingsPageData, ShopSettings } from "@/lib/dashboard-contract";
 import { ImageUpload } from "../ImageUpload";
+import { ChangePasswordForm } from "./ChangePasswordForm";
 import { formatPhone, useDashboardFormat } from "../format";
 import {
   Field,
@@ -24,7 +25,7 @@ import {
 } from "../ui";
 import { useAction } from "../useAction";
 
-/** Settings page: profile, logo, booking rules, account. */
+/** Settings page: profile, logo, booking rules, account, change password. */
 export function SettingsEditor({
   data,
   email,
@@ -35,6 +36,7 @@ export function SettingsEditor({
   siteUrl: string;
 }) {
   const t = useTranslations("dashboard.settings");
+  const tp = useTranslations("dashboard.changePassword");
   return (
     <>
       <PageHeader title={t("title")} />
@@ -77,6 +79,9 @@ export function SettingsEditor({
                 </button>
               </form>
             </div>
+          </Section>
+          <Section title={tp("title")} description={tp("hint")}>
+            <ChangePasswordForm />
           </Section>
         </div>
       </div>

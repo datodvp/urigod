@@ -338,3 +338,58 @@ LOCKED`) **before** the app sends. A failed send is logged by the app and not re
   accounts (moving a user between roles = delete one row, insert the other). Every new migration
   object must grant `authenticated` access explicitly, or the dashboard gets
   `permission denied` (service_role still gets it by default).
+
+### D-34 Platform admins must use TOTP MFA (aal2); owners don't (M7)
+
+- **Context:** One admin account reaches every shop (service role after the check, D-30). A
+  leaked password alone must not be enough (M6 review, finding 2).
+- **Decision:** Supabase Auth TOTP (`auth.mfa.totp` enabled). `getPlatformAdmin()` requires the
+  JWT claim `aal = "aal2"`; an aal1 admin is sent to `/mfa` (enroll on first login, then a 6-digit
+  challenge each sign-in). Owners keep password-only login.
+- **Why:** TOTP is free (no SMS cost, no new service), built into Supabase, and works with any
+  authenticator app. Owners are many and less technical; their access is limited to one shop by RLS.
+- **Trade-offs:** No self-service recovery: a lost phone needs the SQL in
+  docs/features/super-admin.md (delete the factor as `postgres`, then enroll again); no recovery
+  codes. aal2 is enforced in TypeScript (`getPlatformAdmin`), not in RLS, like the rest of the
+  admin check (D-30). Local testing of the admin needs an authenticator app too.
+
+### D-35 Real SMS provider deferred; "console" stays the only provider (M7)
+
+- **Decision (user, 2026-12-06):** Keep printing SMS to the server log and leave a documented
+  placeholder slot (`SMS_PROVIDERS` in `src/server/sms/index.ts`, `PRODUCTION_SMS_PROVIDERS` in
+  `src/server/env.ts`, steps in docs/deployment.md "SMS provider"). The adapter is written once the
+  user has an account with a Georgian provider.
+- **Consequence:** Production refuses to send OTP codes and reminders until then (D-16), so the
+  pilot can't take online bookings before the provider is added.
+
+### D-36 Reminder heartbeat in the DB + public `/api/health` instead of a paid monitoring service (M7)
+
+- **Decision:** The cron route upserts `job_heartbeats('reminders', now())` only after a run that
+  answered 200 (a 500 such as `misconfigured` or `sms_unavailable` must not look healthy); the admin layout shows
+  a red banner and `GET /api/health` answers 503 when the last run is older than 15 minutes.
+- **Why:** Nothing alerted when pg_cron never reached the app (cron off, wrong Vault URL or secret,
+  app down). A free external uptime monitor polling `/api/health` covers "app down" and "cron
+  broken" with no new dependency.
+- **Trade-offs:** `/api/health` is public (body only `{"ok":…}`); anyone can learn whether
+  reminders run. Alerting on `ALERT:` log lines still needs Vercel log search by hand.
+
+### D-37 HSTS without includeSubDomains, no CSP yet (M7)
+
+- **Decision:** `next.config.ts` sends `Strict-Transport-Security: max-age=31536000` in
+  production only, plus nosniff, `X-Frame-Options: DENY`, a strict Referrer-Policy and a
+  Permissions-Policy. No `includeSubDomains` / `preload`, no Content-Security-Policy.
+- **Why:** The same app answers on shops' own domains; `includeSubDomains` would force HTTPS on
+  subdomains the shop owner controls, not us. A CSP needs nonces for Next's inline scripts and
+  careful testing; it is a post-pilot item.
+
+### D-38 X-Frame-Options DENY: no booking widget in an iframe (M7)
+
+- **Context:** `next.config.ts` sends `X-Frame-Options: DENY` on every host (D-37), which
+  stops clickjacking on the admin and dashboard but applies to the shop booking pages too.
+- **Decision:** Keep `DENY` everywhere for the pilot. Shops link to their booking site (slug
+  subdomain or own domain) instead of embedding it in an iframe on their own website.
+- **Why:** One header rule for all hosts is simple and safe; no pilot shop has asked for an
+  embedded widget, and a link works on every website and social profile.
+- **Trade-offs:** A shop can't embed the booking page on its existing site. Revisit after the
+  pilot with a per-shop allow-list: `Content-Security-Policy: frame-ancestors <shop's site>` on
+  shop hosts only (set in the proxy per resolved shop), keeping `DENY` on the app and admin hosts.

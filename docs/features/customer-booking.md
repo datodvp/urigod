@@ -15,7 +15,9 @@ per device per shop.
   1. **Service first** (`service`): service, then professional, then date and time.
   2. **Professional first** (`staff`): professional, then service, then date and time.
   3. **Time first** (`time`): date and time, then service, then professional.
-- A sticky summary bar shows the choices so far. Tapping a choice goes back to that step.
+- A sticky summary bar shows the choices so far. Tapping a choice goes back to that step. It stays
+  one row at 360px: chips shrink and truncate (full text in `title`), the pencil icon is hidden
+  below `sm`.
 
 ### Rules for the lists
 
@@ -93,10 +95,10 @@ per device per shop.
 | File                                                                                         | Role                                                                                                                                               |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/app/s/[host]/layout.tsx`                                                                | shop header, locale switcher; `shopForPage` (404 if the host is unknown or mismatched)                                                             |
-| `src/app/s/[host]/page.tsx`                                                                  | Server Component: `getBookingOptions(shop)` + `getCurrentCustomer(shop.id)`, then `<BookingFlow>`                                                  |
+| `src/app/s/[host]/(book)/page.tsx`                                                           | Server Component: `getBookingOptions(shop)` + `getCurrentCustomer(shop.id)`, then `<BookingFlow>`                                                  |
 | `src/app/s/[host]/actions.ts`                                                                | **all Server Actions** (below)                                                                                                                     |
 | `src/app/s/[host]/c/[token]/page.tsx`                                                        | cancel page; `getBookingByToken`, dates formatted on the server                                                                                    |
-| `src/app/s/[host]/{error,loading}.tsx`                                                       | error boundary and skeleton                                                                                                                        |
+| `src/app/s/[host]/error.tsx`, `(book)/loading.tsx`                                           | error boundary; skeleton for the booking page only (the `(book)` group keeps it off `/c/[token]`, so an invalid cancel token gets a real 404)      |
 | `src/lib/booking-contract.ts`                                                                | **the contract**: input/result types of every action, `ANY_STAFF = "any"`                                                                          |
 | `src/server/booking-options.ts`                                                              | `getBookingOptions(shop)` gives shop info, active services and staff (with serviceIds), window, cutoff, reminder                                   |
 | `src/server/availability.ts`                                                                 | `getAvailability` (see availability-engine.md)                                                                                                     |
@@ -126,14 +128,14 @@ per device per shop.
 Each action resolves the shop from the Host header via `requestContext()`, validates input with
 Zod, and catches unexpected errors (they're logged and come back as `unknown`).
 
-| Action                                                           | Does                                                                                                                                                                       |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getAvailabilityAction(query)`                                   | `getAvailability` for this shop. Throws on bad input                                                                                                                       |
-| `requestOtpAction({ phone })`                                    | `requestOtp`, returns `RequestOtpResult`                                                                                                                                   |
-| `verifyOtpAction({ phone, code, name? })`                        | `verifyOtp`, then `signInCustomer` (cookie), returns `VerifyOtpResult`                                                                                                     |
-| `getCurrentCustomerAction()`                                     | the remembered customer for this shop, or null                                                                                                                             |
-| `createBookingAction({ serviceId, staffId, date, time, name? })` | needs a device session (`not_verified`); name from input or the customer; `bookingCreateRules` (10/h); `createOnlineBooking`; returns a `BookingSummary` with `cancelPath` |
-| `cancelBookingAction({ token })`                                 | `cancelBooking(shop.id, token)`                                                                                                                                            |
+| Action                                                           | Does                                                                                                                                                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `getAvailabilityAction(query)`                                   | `availabilityRules` (IP 120/min → 2000/h, Milestone 7), then `getAvailability` for this shop. Throws `invalid_input`, `rate_limited` or `unavailable` (the UI catches throws and offers a retry) |
+| `requestOtpAction({ phone })`                                    | `requestOtp`, returns `RequestOtpResult`                                                                                                                                                         |
+| `verifyOtpAction({ phone, code, name? })`                        | `verifyOtp`, then `signInCustomer` (cookie), returns `VerifyOtpResult`                                                                                                                           |
+| `getCurrentCustomerAction()`                                     | the remembered customer for this shop, or null                                                                                                                                                   |
+| `createBookingAction({ serviceId, staffId, date, time, name? })` | needs a device session (`not_verified`); name from input or the customer; `bookingCreateRules` (10/h); `createOnlineBooking`; returns a `BookingSummary` with `cancelPath`                       |
+| `cancelBookingAction({ token })`                                 | `cancelBooking(shop.id, token)`                                                                                                                                                                  |
 
 ### Booking write path (`createOnlineBooking`)
 
@@ -196,9 +198,6 @@ On provider failure it logs a masked phone and returns `sms_failed`.
 
 - No real Georgian SMS provider yet (the user will choose). Production refuses to send codes until
   one is added to `SMS_PROVIDERS` / `PRODUCTION_SMS_PROVIDERS`.
-- An invalid cancel token returns HTTP 200 with not-found content, because `loading.tsx` streams
-  first.
-- At 360px the sticky summary bar can wrap to 2 rows.
 - In dev, React StrictMode doubles availability requests (dev only).
-- There's no rate limit on `getAvailabilityAction` yet (Milestone 7).
+- `getAvailabilityAction` is limited per IP only (`availabilityRules`: `availability:1m:{ipKey}` 120 / min, then `availability:1h:{ipKey}` 2000 / h; no shop or global bucket, so one client can't block a shop's customers). Customers behind one carrier CGNAT address share the bucket; the limits are generous for that. Each call costs one `rate_limit_hit` RPC per rule (two DB writes) on top of the availability queries. In production the thrown message is redacted by Next, so the UI shows its generic retry for `rate_limited` too.
 - A working-range merge mismatch between the engine and SQL (see availability-engine.md).

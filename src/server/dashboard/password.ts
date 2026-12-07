@@ -1,13 +1,16 @@
 import "server-only";
 import type { ActionResult, SetPasswordError } from "@/lib/dashboard-contract";
+import type { ChangePasswordError } from "@/lib/pilot-contract";
 import { isPlatformAdminUser } from "../admin/admin";
 import { userDb } from "../db/server";
 import { firstBlockedRule } from "../rate-limit";
-import { setPasswordRules } from "../rate-limit-rules";
+import { changePasswordRules, setPasswordRules } from "../rate-limit-rules";
 import { fail } from "./action";
 import { confirmLinkQuery, setPasswordInput } from "./schemas";
 import { logActionError } from "./db-errors";
 import { isFreshLinkSession } from "./link-session";
+import type { Owner } from "./owner";
+import { changePasswordErrorFor } from "./password-errors";
 
 /**
  * GET /auth/confirm (page): checks the link's query WITHOUT using the token.
@@ -120,4 +123,40 @@ export async function setPassword(
     logActionError("setPassword", e);
     return fail("unknown");
   }
+}
+
+/**
+ * A signed-in owner changes their password from the dashboard (Milestone 7,
+ * src/lib/pilot-contract.ts). Called through ownerAction (signed-in owner,
+ * Zod changePasswordInput → "invalid_input").
+ *   1. Rate limit changePasswordRules (5 / user / hour; every attempt counts)
+ *      → "rate_limited".
+ *   2. auth.updateUser({ password, current_password }) on the owner's own
+ *      cookie session. GoTrue checks the current password itself because
+ *      auth.email.require_current_password is on (M7 review, finding 1: an
+ *      app-side check alone is useless, since any access token can call
+ *      PUT /auth/v1/user directly). Errors via changePasswordErrorFor:
+ *      current_password_invalid → "wrong_password", weak_password,
+ *      same_password, 429 → "rate_limited"; anything else throws.
+ *      Sessions opened by an invite / recovery link are exempt from the
+ *      GoTrue check (that is what setPassword relies on).
+ * Other devices stay signed in (Supabase default; documented gap).
+ */
+export async function changePassword(
+  owner: Owner,
+  input: { currentPassword: string; newPassword: string },
+): Promise<ActionResult<void, ChangePasswordError>> {
+  if (await firstBlockedRule(changePasswordRules(owner.userId))) return fail("rate_limited");
+
+  const db = await userDb();
+  const { error } = await db.auth.updateUser({
+    password: input.newPassword,
+    current_password: input.currentPassword,
+  });
+  if (error) {
+    const mapped = changePasswordErrorFor(error);
+    if (mapped) return fail(mapped);
+    throw error;
+  }
+  return { ok: true };
 }

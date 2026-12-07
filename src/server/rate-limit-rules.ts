@@ -108,6 +108,52 @@ export function setPasswordRules(userId: string): RateLimitRule[] {
   return [{ key: `password:set:1h:user:${userId}`, windowSec: HOUR, max: 10 }];
 }
 
+/**
+ * Owner password change from the dashboard (current password required):
+ * 5 per signed-in user per hour. Every attempt counts, so the current
+ * password can't be brute-forced through this form. Separate from
+ * setPasswordRules (link-based).
+ */
+export function changePasswordRules(userId: string): RateLimitRule[] {
+  return [{ key: `password:change:1h:user:${userId}`, windowSec: HOUR, max: 5 }];
+}
+
+/**
+ * Super admin TOTP enroll / verify: IP 20 per 15 minutes, then the admin user
+ * 5 per 15 minutes. A 6-digit code has 10^6 values, so 5 tries per 15 min
+ * makes guessing hopeless. The IP rule goes first so an attacker blocked by it
+ * can't burn the real admin's bucket. Every call counts.
+ */
+export function adminMfaRules(p: { ipKey: string; userId: string }): RateLimitRule[] {
+  return [
+    { key: `admin-mfa:15m:${p.ipKey}`, windowSec: 15 * MINUTE, max: 20 },
+    { key: `admin-mfa:15m:user:${p.userId}`, windowSec: 15 * MINUTE, max: 5 },
+  ];
+}
+
+/**
+ * Super admin TOTP enrollment (creates a GoTrue factor each time): 5 per admin
+ * user per 15 minutes. Own bucket, so enrolling never eats the verify quota
+ * (M7 review, finding 5).
+ */
+export function adminMfaEnrollRules(userId: string): RateLimitRule[] {
+  return [{ key: `admin-mfa-enroll:15m:user:${userId}`, windowSec: 15 * MINUTE, max: 5 }];
+}
+
+/**
+ * Public availability queries (getAvailabilityAction: read-only, but several
+ * DB queries each): per IP 120 per minute, then 2000 per hour. IP buckets
+ * only: a shop or global bucket would let one client block every customer of
+ * a shop. Generous because Georgian mobile carriers put many customers behind
+ * one CGNAT address.
+ */
+export function availabilityRules(p: { ipKey: string }): RateLimitRule[] {
+  return [
+    { key: `availability:1m:${p.ipKey}`, windowSec: MINUTE, max: 120 },
+    { key: `availability:1h:${p.ipKey}`, windowSec: HOUR, max: 2000 },
+  ];
+}
+
 /** The platform-wide SMS caps; hitting one should alert a human. */
 export function isGlobalSmsRule(rule: RateLimitRule): boolean {
   return rule.key.startsWith(SMS_GLOBAL_PREFIX);

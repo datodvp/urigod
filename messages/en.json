@@ -172,7 +172,10 @@
       "overlapping_ranges": "Working hours on the same day may not overlap or touch.",
       "invalid_image": "We couldn't process this image. Try another file (JPG or PNG) or another browser.",
       "too_large": "The image is too large. Please choose a smaller file.",
-      "too_far": "This date is outside the allowed range."
+      "too_far": "This date is outside the allowed range.",
+      "wrong_password": "Your current password is wrong.",
+      "weak_password": "The new password is too weak. Make it longer and mix letters and digits.",
+      "same_password": "The new password is the same as the old one. Choose another."
     },
     "format": {
       "weekdays": "Sunday Monday Tuesday Wednesday Thursday Friday Saturday",
@@ -422,6 +425,22 @@
       "submit": "Save password",
       "submitting": "Saving…",
       "linkRequired": "For security, a password can only be set within 15 minutes of opening an invite or reset link. Ask Urigod for a new link."
+    },
+    "changePassword": {
+      "title": "Change password",
+      "hint": "You stay signed in on your other devices.",
+      "current": "Current password",
+      "next": "New password",
+      "nextHint": "At least {min} characters.",
+      "repeat": "Repeat new password",
+      "show": "Show",
+      "hide": "Hide",
+      "currentMissing": "Enter your current password.",
+      "tooShort": "Use at least {min} characters.",
+      "tooLong": "This password is too long. Use a shorter one.",
+      "mismatch": "The passwords don't match.",
+      "submit": "Change password",
+      "saved": "Your password was changed."
     }
   },
   "admin": {
@@ -466,7 +485,9 @@
       "provider_unavailable": "Domain management isn't configured (hosting token or project). Check the server settings.",
       "provider_error": "The hosting provider didn't respond. Please try again in a minute.",
       "not_allowed": "This is a platform admin account. Admin accounts can't be shop owners.",
-      "owner_of_other_shop": "This person already owns another shop. An owner can have only one shop for now."
+      "owner_of_other_shop": "This person already owns another shop. An owner can have only one shop for now.",
+      "invalid_code": "That code is wrong or has expired. Enter the code your app shows now.",
+      "already_enrolled": "An authenticator is already set up. Enter its code."
     },
     "status": {
       "active": "Active",
@@ -598,6 +619,30 @@
       "removeTitle": "Remove {domain}?",
       "removeText": "The booking site stays available at {url}. Also delete the DNS records at the registrar.",
       "removeConfirm": "Remove domain"
+    },
+    "mfa": {
+      "metaTitle": "Two-step sign-in",
+      "enrollTitle": "Set up an authenticator",
+      "enrollSubtitle": "Admin accounts need a second step: a 6-digit code from your phone.",
+      "enrollIntro": "You need an authenticator app (Google Authenticator, Microsoft Authenticator or similar).",
+      "start": "Start",
+      "starting": "Preparing…",
+      "step1": "1. Open the app and scan the QR code.",
+      "qrAlt": "QR code for your authenticator app",
+      "secretLabel": "Can't scan it? Enter this key by hand:",
+      "copySecret": "Copy key",
+      "step2": "2. Enter the 6-digit code the app shows.",
+      "challengeTitle": "Enter your code",
+      "challengeSubtitle": "Open your authenticator app and enter the 6-digit Urigod code.",
+      "code": "6-digit code",
+      "codeInvalid": "Enter 6 digits.",
+      "verify": "Verify",
+      "verifying": "Checking…",
+      "signOut": "Sign out"
+    },
+    "heartbeat": {
+      "stale": "The reminder job hasn't run for over 15 minutes (last run: {last}). Check pg_cron, the Vault URL/secret and CRON_SECRET.",
+      "never": "never"
     }
   }
 }

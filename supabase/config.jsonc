@@ -263,7 +263,10 @@
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
       // they signed in with a one-time password, magic link, or recovery link.
-      // "require_current_password": true,
+      // Urigod (M7 review, finding 1): ON. Without it any access token can change the password via
+      // PUT /auth/v1/user, skipping the dashboard's current-password and link-session checks.
+      // Invite / recovery link sessions stay exempt. Production: same setting in the dashboard.
+      "require_current_password": true,
       // Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
       "max_frequency": "1s",
       // Number of characters used in the email OTP.
@@ -350,15 +353,16 @@
     //   }
     // },
 
-    // Multi-factor-authentication is available to Supabase Pro plan.
+    // Multi-factor authentication. TOTP (authenticator apps) is free on every plan; only phone
+    // MFA is a paid add-on. Urigod requires TOTP for platform admins (Milestone 7).
     "mfa": {
       // Control how many MFA factors can be enrolled at once per user.
       "max_enrolled_factors": 10,
 
       // Control MFA via App Authenticator (TOTP)
       "totp": {
-        "enroll_enabled": false,
-        "verify_enabled": false,
+        "enroll_enabled": true,
+        "verify_enabled": true,
       },
 
       // Configure MFA via Phone Messaging

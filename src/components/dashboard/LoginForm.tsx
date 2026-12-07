@@ -14,14 +14,17 @@ type SignIn = (input: {
 /**
  * Email + password sign-in, shared by the owner dashboard (signInAction) and
  * the super admin (adminSignInAction). The Server Action is passed in by the
- * page; on success the user goes to "/".
+ * page; on success the user goes to `redirectTo` (default "/"; the admin
+ * login passes "/mfa", the second sign-in step).
  */
 export function LoginForm({
   signIn,
   errorNamespace = "dashboard.errors",
+  redirectTo = "/",
 }: {
   signIn: SignIn;
   errorNamespace?: ErrorNamespace;
+  redirectTo?: string;
 }) {
   const t = useTranslations("dashboard.login");
   const errorText = useErrorText(errorNamespace);
@@ -47,7 +50,7 @@ export function LoginForm({
           try {
             const result = await signIn({ email, password });
             if (result.ok) {
-              router.replace("/");
+              router.replace(redirectTo);
               router.refresh();
             } else {
               setError(result.error);

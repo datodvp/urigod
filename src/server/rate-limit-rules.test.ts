@@ -5,6 +5,10 @@ import {
   otpSendRules,
   otpVerifyRules,
   adminSignInRules,
+  adminMfaEnrollRules,
+  adminMfaRules,
+  availabilityRules,
+  changePasswordRules,
   ownerSignInRules,
   setPasswordRules,
   reminderSmsRules,
@@ -122,5 +126,56 @@ describe("reminderSmsRules", () => {
 
   it("uses buckets separate from the OTP caps", () => {
     for (const rule of reminderSmsRules(SHOP)) expect(isGlobalSmsRule(rule)).toBe(false);
+  });
+});
+
+describe("adminMfaRules", () => {
+  it("checks the IP bucket (20 / 15 min) before the user (5 / 15 min)", () => {
+    expect(adminMfaRules({ ipKey: "ip:203.0.113.7", userId: "u1" })).toEqual([
+      { key: "admin-mfa:15m:ip:203.0.113.7", windowSec: 900, max: 20 },
+      { key: "admin-mfa:15m:user:u1", windowSec: 900, max: 5 },
+    ]);
+  });
+
+  it("does not share buckets with the admin password sign-in", () => {
+    const signIn = adminSignInRules({ ipKey: "ip:unknown", email: "a@b.c" }).map((r) => r.key);
+    for (const r of adminMfaRules({ ipKey: "ip:unknown", userId: "u1" })) {
+      expect(signIn).not.toContain(r.key);
+    }
+  });
+});
+
+describe("changePasswordRules", () => {
+  it("allows 5 attempts per user per hour, separate from the link-based set-password bucket", () => {
+    expect(changePasswordRules("u1")).toEqual([
+      { key: "password:change:1h:user:u1", windowSec: 3600, max: 5 },
+    ]);
+    expect(changePasswordRules("u1")[0].key).not.toBe(setPasswordRules("u1")[0].key);
+  });
+});
+
+describe("availabilityRules", () => {
+  it("only has IP buckets: 120 / minute, then 2000 / hour", () => {
+    expect(availabilityRules({ ipKey: "ip:203.0.113.7" })).toEqual([
+      { key: "availability:1m:ip:203.0.113.7", windowSec: 60, max: 120 },
+      { key: "availability:1h:ip:203.0.113.7", windowSec: 3600, max: 2000 },
+    ]);
+  });
+
+  it("applies to the shared unknown-IP bucket too", () => {
+    expect(availabilityRules({ ipKey: "ip:unknown" }).map((r) => r.key)).toEqual([
+      "availability:1m:ip:unknown",
+      "availability:1h:ip:unknown",
+    ]);
+  });
+});
+
+describe("adminMfaEnrollRules", () => {
+  it("allows 5 enrollments per admin per 15 minutes, separate from the verify buckets", () => {
+    expect(adminMfaEnrollRules("u1")).toEqual([
+      { key: "admin-mfa-enroll:15m:user:u1", windowSec: 900, max: 5 },
+    ]);
+    const verifyKeys = adminMfaRules({ ipKey: "ip:unknown", userId: "u1" }).map((r) => r.key);
+    expect(verifyKeys).not.toContain(adminMfaEnrollRules("u1")[0].key);
   });
 });

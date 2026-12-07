@@ -133,6 +133,11 @@ check after 10 s, 10 s per domain). It never changes the route's response.
     `cronSecretProblem(secret, nodeEnv)` returns `"unset"`, `"too_short"` (< 32) or
     `"local_value_in_production"` (`LOCAL_CRON_SECRET`), or null when the secret is usable.
   - `src/app/api/cron/reminders/route.ts`: the HTTP entry point.
+  - `src/server/heartbeat.ts` (Milestone 7): `recordHeartbeat(job, now)` (upsert into
+    `public.job_heartbeats` with `adminDb()`), `getJobHealth(now) → JobHealth`
+    (`{ job: "reminders", lastOkAt, stale }`, contract `src/lib/pilot-contract.ts`). Staleness rule:
+    `src/core/health/heartbeat.ts#isHeartbeatStale(lastOkAt, now, staleMinutes)` (pure, tested).
+  - `src/app/api/health/route.ts`: `GET /api/health` (see "Heartbeat and health check").
   - `src/server/rate-limit-rules.ts#reminderSmsRules(shopId)`.
   - `src/server/dashboard/site-url.ts#shopSiteUrl`: now accepts an explicit `port` (the job has no
     request Host).
@@ -152,6 +157,22 @@ check after 10 s, 10 s per domain). It never changes the route's response.
 
   One summary line per run:
   `[reminders] claimed=… sent=… failed=… skippedCap=… skippedPast=… released=… ms=…`.
+
+- **Heartbeat and health check (Milestone 7):** after a run that answered **200** (past the
+  secret, bearer and config checks; also with 0 SMS), the route calls
+  `recordHeartbeat("reminders", now)`, which upserts `public.job_heartbeats` (`job`,
+  `last_ok_at`; service role only). The 500 outcomes (`misconfigured`, `sms_unavailable`,
+  `failed`) don't record, so a broken job turns stale too. A failed upsert logs
+  `ALERT: reminder heartbeat not recorded` and never changes the response. Stale = never ran or
+  `last_ok_at` more than `HEARTBEAT_STALE_MINUTES` (15; three missed ticks) before now; a
+  timestamp slightly in the future counts as fresh.
+  - `GET /api/health` (`src/app/api/health/route.ts`; any host, no auth, `runtime = "nodejs"`,
+    `force-dynamic`, `Cache-Control: no-store`): 200 `{"ok":true}` when fresh, 503
+    `{"ok":false}` when stale or the DB read fails (logged `[health] heartbeat read failed`).
+    Nothing else in the body. Point a free external uptime monitor at
+    `https://app.urigod.ge/api/health` (alert on non-200).
+  - The admin `(app)` layout shows a red banner when `getJobHealth(now).stale` (rendered by the
+    UI; a throw there should not break the admin page).
 
 - **Data flow:**
   1. pg_cron `urigod-reminders` (`*/5 * * * *`) runs `public.trigger_reminder_job()`, which does a
@@ -243,9 +264,10 @@ evil.ge/c/x"`, `"http://x.y"`, `"www.evil.com"`: no `. / :` from names, exactly 
 - At-most-once: see "Loss paths". Failed sends are not retried (D-26).
 - A booking cancelled between claim and send (a window of seconds) still gets the SMS. Accepted
   (M5 review); its cancel link then shows "already cancelled".
-- No alert when the job never reaches the app (pg_cron off, wrong Vault URL or secret, app
-  down). It is only visible in `net._http_response`. A heartbeat is planned (Milestone 7,
-  roadmap.md).
+- A job that never reaches the app (pg_cron off, wrong Vault URL or secret, app down) is
+  detected by the heartbeat only after 15 minutes, and only if someone looks: the admin banner,
+  or an external uptime monitor on `GET /api/health` (must be set up by hand). The cause is
+  still only visible in `net._http_response`.
 - No delivery reports. `ConsoleSmsProvider` is the only provider. A real provider plus delivery
   monitoring and alerting on `ALERT:` lines is Milestone 7 (roadmap.md).
 - Reminder text is Latin only. There is no per-locale text. A customer's language isn't stored.

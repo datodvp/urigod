@@ -9,7 +9,11 @@ import { adminSignIn, adminSignOut } from "@/server/admin/auth";
  * Logic lives in src/server/admin/auth.ts.
  */
 
-/** On success the Supabase auth cookies are set (admin host only); the UI navigates to "/". */
+/**
+ * On success the Supabase auth cookies are set (admin host only). The session
+ * is aal1 (password only), so the UI navigates to "/mfa" (TOTP enroll or
+ * challenge, Milestone 7); admin pages redirect aal1 sessions there anyway.
+ */
 export async function adminSignInAction(
   input: AdminSignInInput,
 ): Promise<ActionResult<void, AdminSignInError>> {

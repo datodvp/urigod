@@ -8,6 +8,7 @@ import {
   saveShopProfileInput,
   saveStaffInput,
   setBookingStatusInput,
+  changePasswordInput,
   setPasswordInput,
   setStaffServicesInput,
   setWorkingHoursInput,
@@ -230,6 +231,40 @@ describe("setPasswordInput", () => {
     // Georgian letters are 3 bytes each: 24 fit, 25 don't.
     expect(setPasswordInput.safeParse({ password: "ა".repeat(24) }).success).toBe(true);
     expect(setPasswordInput.safeParse({ password: "ა".repeat(25) }).success).toBe(false);
+  });
+});
+
+describe("changePasswordInput", () => {
+  const ok = { currentPassword: "old-password", newPassword: "new-password" };
+
+  it("accepts a current password and a valid new one", () => {
+    expect(changePasswordInput.safeParse(ok).success).toBe(true);
+  });
+
+  it("applies the set-password rules to the new password (8+ chars, <= 72 bytes)", () => {
+    expect(changePasswordInput.safeParse({ ...ok, newPassword: "1234567" }).success).toBe(false);
+    expect(changePasswordInput.safeParse({ ...ok, newPassword: "a".repeat(72) }).success).toBe(
+      true,
+    );
+    expect(changePasswordInput.safeParse({ ...ok, newPassword: "a".repeat(73) }).success).toBe(
+      false,
+    );
+    expect(changePasswordInput.safeParse({ ...ok, newPassword: "ა".repeat(25) }).success).toBe(
+      false,
+    );
+  });
+
+  it("needs a current password of 1 to 72 bytes (any old length still works)", () => {
+    expect(changePasswordInput.safeParse({ ...ok, currentPassword: "" }).success).toBe(false);
+    expect(changePasswordInput.safeParse({ ...ok, currentPassword: "x" }).success).toBe(true);
+    expect(changePasswordInput.safeParse({ ...ok, currentPassword: "a".repeat(73) }).success).toBe(
+      false,
+    );
+  });
+
+  it("refuses missing or non-string fields", () => {
+    expect(changePasswordInput.safeParse({ newPassword: "new-password" }).success).toBe(false);
+    expect(changePasswordInput.safeParse({ ...ok, currentPassword: 12345678 }).success).toBe(false);
   });
 });
 

@@ -12,7 +12,11 @@ What the admin can do:
 
 1. **Sign in / out** with email + password. A valid account that is not a platform admin gets
    `not_admin` and is signed out again. Admin and dashboard sessions are separate (cookies are
-   host-only).
+   host-only). **Then TOTP (Milestone 7):** the password alone gives an `aal1` session, which
+   reaches only `/mfa`. First time (no verified factor): enroll an authenticator app (QR code
+   or base32 secret) and confirm with a 6-digit code. Later sign-ins: enter the current 6-digit
+   code. Only an `aal2` session (password + TOTP) reaches any admin page or action. See
+   "Admin MFA (TOTP)" below.
 2. **Shop list** (`/`): every shop, newest first, with status, custom domain + its status, owner
    emails, booking counts (total, last 30 days, upcoming; cancelled bookings never counted) and
    the public site URL.
@@ -46,8 +50,9 @@ What the admin can do:
    `/set-password` (opening the link alone never uses it up, D-32); the owner picks a password
    (8+ characters, ≤ 72 UTF-8 bytes) within **15 minutes** and is sent to `/`. A used, expired or
    malformed link → `/login?error=link_invalid`. A session that wasn't opened by a link in the
-   last 15 minutes (e.g. a normal password login) gets `link_required`: owners can't change
-   their password from the dashboard yet; they ask the admin for a reset link.
+   last 15 minutes (e.g. a normal password login) gets `link_required`. A signed-in owner who
+   knows their password changes it on the dashboard settings page instead (`changePasswordAction`,
+   Milestone 7); a forgotten password still needs a reset link from the admin.
 8. **Custom domain** per shop (one; e.g. `madmen.ge`):
    - _Set_: the input is normalized (`https://www.MadMen.ge/x` → `madmen.ge`); invalid inputs,
      IPs, `localhost`, single labels, raw non-ASCII (use punycode `xn--…`), and platform domains
@@ -89,45 +94,49 @@ findings and their fixes are listed in docs/security.md ("M6 review").
 
 ### Files
 
-| File                                                   | Role                                                                                                                                                                                    |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/admin-contract.ts`                            | **The contract** (types and error codes shared by UI and server).                                                                                                                       |
-| `src/lib/slug.ts`                                      | `SLUG_RE`, `RESERVED_SLUGS` (mirror of SQL `is_reserved_slug`), `isReservedSlug`, `slugProblem(slug) → "invalid" \| "reserved" \| null`.                                                |
-| `src/lib/domain.ts`                                    | `normalizeCustomDomain(raw, rootDomain)`, `apexOf(domain)` (heuristic incl. `com.ge` etc.), `expectedDnsRecords(domain, apex, recommended?)`, `VERCEL_A_RECORD`, `VERCEL_CNAME_RECORD`. |
-| `src/server/admin/admin.ts`                            | `getPlatformAdmin()` (React `cache`), `requirePlatformAdmin()` (→ redirect `/login`), `isAdminHost()`, `isPlatformAdminUser(userId)`.                                                   |
-| `src/server/admin/action.ts`                           | `adminAction(name, schema, raw, run)`: admin check → Zod → run → log `[admin <name>]` + `unknown` → `revalidatePath("/admin", "layout")`.                                               |
-| `src/server/admin/auth.ts`                             | `adminSignIn(raw)`, `adminSignOut()`.                                                                                                                                                   |
-| `src/server/admin/schemas.ts`                          | Zod: `createShopInput`, `shopIdInput`, `setShopStatusInput`, `inviteOwnerInput`, `ownerRefInput`, `setCustomDomainInput`.                                                               |
-| `src/server/admin/rows.ts`                             | `ShopRow`, `SHOP_ROW_COLUMNS`, `OwnerRow`, `fetchShopOwners(shopId \| null)`, `adminUrls()` (app URL + site URL builder from the admin's Host).                                         |
-| `src/server/admin/shops.ts`                            | Loaders `listShops()`, `getShopDetail(id)`; `storedDomainInfo(row)`; mutations `createShop`, `setShopStatus`.                                                                           |
-| `src/server/admin/owners.ts`                           | `inviteOwner(shopId, email, now?)`, `ownerAccessLink(shopId, userId, now?)`, `removeOwner(shopId, userId)` (RPC `admin_remove_owner`).                                                  |
-| `src/server/admin/invite-decision.ts`                  | Pure: `inviteDecision(userByEmail \| null, shopId)` → new / existing / refuse (`not_allowed`, `already_owner`, `owner_of_other_shop`).                                                  |
-| `src/server/admin/invite-link.ts`                      | Pure: `buildInviteLink({ appUrl, hashedToken, type, now })`, `INVITE_LINK_TTL_MS` (24 h, mirrors `otp_expiry`), `emailSchema`, `normalizeEmail`.                                        |
-| `src/server/admin/domains.ts`                          | `setCustomDomain`, `refreshDomain`, `removeCustomDomain`.                                                                                                                               |
-| `src/server/domains/types.ts`                          | `DomainProvider` interface, `ProviderDomainState`, `DomainProviderError(code, message)`.                                                                                                |
-| `src/server/domains/vercel.ts`                         | `VercelDomainProvider` (fetch, no SDK).                                                                                                                                                 |
-| `src/server/domains/local.ts`                          | `LocalDomainProvider` (development simulation).                                                                                                                                         |
-| `src/server/domains/status.ts`                         | Pure: `nextDomainStatus(previous, { verified, misconfigured })`.                                                                                                                        |
-| `src/server/domains/index.ts`                          | `domainProviderFor(env)`, `getDomainProvider()`.                                                                                                                                        |
-| `src/server/domains/refresh-stale.ts`                  | `refreshStaleDomains(now?, { limit, budgetMs, perDomainTimeoutMs }, deps?)`, `STALE_DOMAIN_AGE_MS` (24 h); called by `src/app/api/cron/reminders/route.ts`.                             |
-| `src/server/dashboard/link-session.ts`                 | Pure: `isFreshLinkSession(amr, nowSec)`, `LINK_SESSION_MAX_AGE_SEC` (15 min).                                                                                                           |
-| `src/server/dashboard/site-url.ts`                     | `shopSiteUrl(shop{slug, customDomain, domainStatus}, env)` (custom domain only when verified), `dashboardAppUrl(env)`.                                                                  |
-| `src/server/dashboard/auth.ts`                         | `passwordSignIn(raw, { name, scope, rules, authorize, denied })`, shared by owner `signIn` and `adminSignIn`.                                                                           |
-| `src/server/dashboard/password.ts`                     | `readConfirmLink(params)` (GET: validate only), `confirmEmailLink(params)` (POST: verifyOtp), `setPassword(raw, now?)`.                                                                 |
-| `src/app/admin/actions/{auth,shops,owners,domains}.ts` | `"use server"` wrappers, one per contract action.                                                                                                                                       |
-| `src/app/dashboard/auth/confirm/page.tsx`              | Confirm page: GET validates the query only (`readConfirmLink`) and shows a "Continue" button (`ConfirmLinkForm`); `referrer: no-referrer`, `noindex`.                                   |
-| `src/app/dashboard/actions/password.ts`                | `confirmLinkAction(formData)` (POST of the confirm page), `setPasswordAction`.                                                                                                          |
-| `src/server/rate-limit-rules.ts`                       | `adminSignInRules`, `setPasswordRules`.                                                                                                                                                 |
+| File                                                   | Role                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/admin-contract.ts`                            | **The contract** (types and error codes shared by UI and server).                                                                                                                                                                                                                                                            |
+| `src/lib/slug.ts`                                      | `SLUG_RE`, `RESERVED_SLUGS` (mirror of SQL `is_reserved_slug`), `isReservedSlug`, `slugProblem(slug) → "invalid" \| "reserved" \| null`.                                                                                                                                                                                     |
+| `src/lib/domain.ts`                                    | `normalizeCustomDomain(raw, rootDomain)`, `apexOf(domain)` (heuristic incl. `com.ge` etc.), `expectedDnsRecords(domain, apex, recommended?)`, `VERCEL_A_RECORD`, `VERCEL_CNAME_RECORD`.                                                                                                                                      |
+| `src/server/admin/admin.ts`                            | `getSignedInAdmin()` (aal1 or aal2, React `cache`; MFA step only), `getPlatformAdmin()` (requires `aal2`), `getAdminMfaState()` (`enroll` / `challenge` / `done` / null), `requirePlatformAdmin()` (aal1 admin → redirect `/mfa`, else `/login`), `verifiedTotpFactorIds()`, `isAdminHost()`, `isPlatformAdminUser(userId)`. |
+| `src/server/admin/mfa.ts`                              | `enrollAdminMfa()` (deletes unverified TOTP factors, then `mfa.enroll`), `verifyAdminMfa(admin, { factorId?, code })` (rate limit → factor pick → `mfa.challengeAndVerify`).                                                                                                                                                 |
+| `src/server/admin/mfa-logic.ts`                        | Pure: `mfaVerifyInput` (Zod, 6 digits), `adminMfaStateFor(aal, hasVerifiedTotp)`, `pickVerifyFactor(factors, clientFactorId)`, `mfaQrDataUrl(qr)`.                                                                                                                                                                           |
+| `src/app/admin/actions/mfa.ts`                         | `adminMfaEnrollAction()`, `adminMfaVerifyAction(input)` (through `adminMfaAction`).                                                                                                                                                                                                                                          |
+| `src/server/admin/action.ts`                           | `adminAction(name, schema, raw, run)`: aal2 admin check → Zod → run → log `[admin <name>]` + `unknown` → `revalidatePath("/admin", "layout")`. `adminMfaAction`: same but accepts an aal1 **or** aal2 admin and doesn't revalidate; only for the MFA actions.                                                                |
+| `src/server/admin/auth.ts`                             | `adminSignIn(raw)`, `adminSignOut()`.                                                                                                                                                                                                                                                                                        |
+| `src/server/admin/schemas.ts`                          | Zod: `createShopInput`, `shopIdInput`, `setShopStatusInput`, `inviteOwnerInput`, `ownerRefInput`, `setCustomDomainInput`.                                                                                                                                                                                                    |
+| `src/server/admin/rows.ts`                             | `ShopRow`, `SHOP_ROW_COLUMNS`, `OwnerRow`, `fetchShopOwners(shopId \| null)`, `adminUrls()` (app URL + site URL builder from the admin's Host).                                                                                                                                                                              |
+| `src/server/admin/shops.ts`                            | Loaders `listShops()`, `getShopDetail(id)`; `storedDomainInfo(row)`; mutations `createShop`, `setShopStatus`.                                                                                                                                                                                                                |
+| `src/server/admin/owners.ts`                           | `inviteOwner(shopId, email, now?)`, `ownerAccessLink(shopId, userId, now?)`, `removeOwner(shopId, userId)` (RPC `admin_remove_owner`).                                                                                                                                                                                       |
+| `src/server/admin/invite-decision.ts`                  | Pure: `inviteDecision(userByEmail \| null, shopId)` → new / existing / refuse (`not_allowed`, `already_owner`, `owner_of_other_shop`).                                                                                                                                                                                       |
+| `src/server/admin/invite-link.ts`                      | Pure: `buildInviteLink({ appUrl, hashedToken, type, now })`, `INVITE_LINK_TTL_MS` (24 h, mirrors `otp_expiry`), `emailSchema`, `normalizeEmail`.                                                                                                                                                                             |
+| `src/server/admin/domains.ts`                          | `setCustomDomain`, `refreshDomain`, `removeCustomDomain`.                                                                                                                                                                                                                                                                    |
+| `src/server/domains/types.ts`                          | `DomainProvider` interface, `ProviderDomainState`, `DomainProviderError(code, message)`.                                                                                                                                                                                                                                     |
+| `src/server/domains/vercel.ts`                         | `VercelDomainProvider` (fetch, no SDK).                                                                                                                                                                                                                                                                                      |
+| `src/server/domains/local.ts`                          | `LocalDomainProvider` (development simulation).                                                                                                                                                                                                                                                                              |
+| `src/server/domains/status.ts`                         | Pure: `nextDomainStatus(previous, { verified, misconfigured })`.                                                                                                                                                                                                                                                             |
+| `src/server/domains/index.ts`                          | `domainProviderFor(env)`, `getDomainProvider()`.                                                                                                                                                                                                                                                                             |
+| `src/server/domains/refresh-stale.ts`                  | `refreshStaleDomains(now?, { limit, budgetMs, perDomainTimeoutMs }, deps?)`, `STALE_DOMAIN_AGE_MS` (24 h); called by `src/app/api/cron/reminders/route.ts`.                                                                                                                                                                  |
+| `src/server/dashboard/link-session.ts`                 | Pure: `isFreshLinkSession(amr, nowSec)`, `LINK_SESSION_MAX_AGE_SEC` (15 min).                                                                                                                                                                                                                                                |
+| `src/server/dashboard/site-url.ts`                     | `shopSiteUrl(shop{slug, customDomain, domainStatus}, env)` (custom domain only when verified), `dashboardAppUrl(env)`.                                                                                                                                                                                                       |
+| `src/server/dashboard/auth.ts`                         | `passwordSignIn(raw, { name, scope, rules, authorize, denied })`, shared by owner `signIn` and `adminSignIn`.                                                                                                                                                                                                                |
+| `src/server/dashboard/password.ts`                     | `readConfirmLink(params)` (GET: validate only), `confirmEmailLink(params)` (POST: verifyOtp), `setPassword(raw, now?)`.                                                                                                                                                                                                      |
+| `src/app/admin/actions/{auth,shops,owners,domains}.ts` | `"use server"` wrappers, one per contract action.                                                                                                                                                                                                                                                                            |
+| `src/app/dashboard/auth/confirm/page.tsx`              | Confirm page: GET validates the query only (`readConfirmLink`) and shows a "Continue" button (`ConfirmLinkForm`); `referrer: no-referrer`, `noindex`.                                                                                                                                                                        |
+| `src/app/dashboard/actions/password.ts`                | `confirmLinkAction(formData)` (POST of the confirm page), `setPasswordAction`.                                                                                                                                                                                                                                               |
+| `src/server/rate-limit-rules.ts`                       | `adminSignInRules`, `adminMfaRules`, `setPasswordRules`.                                                                                                                                                                                                                                                                     |
 
 ### Entry points
 
 Page loaders (Server Components; each calls `requirePlatformAdmin()` itself):
 
-| Loader                   | Returns                                                              |
-| ------------------------ | -------------------------------------------------------------------- |
-| `listShops()`            | `AdminShopRow[]`, newest first                                       |
-| `getShopDetail(id)`      | `AdminShopDetail \| null` (→ `notFound()`); a malformed id is `null` |
-| `requirePlatformAdmin()` | `{ userId, email }` or redirect `/login`                             |
+| Loader                   | Returns                                                                |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `listShops()`            | `AdminShopRow[]`, newest first                                         |
+| `getShopDetail(id)`      | `AdminShopDetail \| null` (→ `notFound()`); a malformed id is `null`   |
+| `requirePlatformAdmin()` | `{ userId, email }` (aal2), or redirect `/mfa` (aal1 admin) / `/login` |
+| `getAdminMfaState()`     | `"enroll" \| "challenge" \| "done" \| null` (for the `/mfa` page)      |
 
 `getShopDetail` builds `domain: DomainInfo` from the **stored** columns without calling the
 provider (fast page loads, and the local simulation's refresh counter isn't touched): records =
@@ -176,13 +185,80 @@ data-model.md).
 **Admin auth.** Proxy refreshes the session on the admin host (same code as the app host,
 `src/proxy.ts`, confirmed) → page calls `requirePlatformAdmin()` / action runs `adminAction` →
 `getPlatformAdmin()`: request Host must classify as `admin` → `userDb().auth.getClaims()`
-(verified JWT) → `platform_admins` row via `adminDb()`. Then everything uses `adminDb()`; every
+(verified JWT) → claim `aal` must be `aal2` → `platform_admins` row via `adminDb()`
+(`getSignedInAdmin()` does the same checks but accepts `aal1` too; only the MFA step uses it).
+Then everything uses `adminDb()`; every
 shop id from the client is looked up first (`not_found` if unknown), and every owner id is
 checked against `shop_members` of that shop.
 
 **Sign-in.** `passwordSignIn` (shared with the owner sign-in): Zod → `adminSignInRules` → GoTrue
 `signInWithPassword` on the cookie-writing client → `isPlatformAdminUser` → else `signOut` +
-`not_admin`. `adminSignIn` refuses (`unauthorized`) when not on the admin host.
+`not_admin`. `adminSignIn` refuses (`unauthorized`) when not on the admin host. The new
+session is `aal1`, so the login form navigates to `/mfa` (admin pages would redirect there
+anyway).
+
+### Admin MFA (TOTP, Milestone 7)
+
+Contract: `src/lib/pilot-contract.ts`. Supabase Auth TOTP, enabled in `supabase/config.jsonc`
+(`auth.mfa.totp.enroll_enabled` / `verify_enabled` = true). **In production enable TOTP in the
+Supabase dashboard (Authentication → Multi-Factor) before deploying**, else every admin action
+fails with `unknown` (GoTrue `mfa_totp_enroll_not_enabled` / `mfa_totp_verify_not_enabled`,
+logged as `[admin mfaEnroll] failed` / `[admin mfaVerify] failed`).
+
+- **State** (`getAdminMfaState()`): no admin session → `null` (→ `/login`); `aal2` →
+  `"done"` (→ `/`); `aal1` → `"challenge"` if the user has a verified TOTP factor
+  (`auth.mfa.listFactors()`, which calls GoTrue `getUser`), else `"enroll"`.
+- **Enroll** (`adminMfaEnrollAction` → `enrollAdminMfa(admin)` → `ActionResult<MfaEnrollment,
+MfaEnrollError>`): `adminMfaEnrollRules` (user `admin-mfa-enroll:15m:user:{userId}` 5 / 15 min)
+  → `rate_limited`; verified TOTP factor exists → `already_enrolled`. Otherwise every **unverified** TOTP factor of the caller is deleted first
+  (abandoned enrollments: GoTrue refuses a second factor with the same friendly name,
+  `mfa_factor_name_conflict`, verified locally), then `mfa.enroll({ factorType: "totp",
+friendlyName: "Urigod admin", issuer: "Urigod" })`. Returns `{ factorId, qrCode, secret }`;
+  `qrCode` is re-encoded by `mfaQrDataUrl` (supabase-js returns the raw SVG after
+  `data:image/svg+xml;utf-8,`, which breaks in `<img src>` on `#`). The secret and QR code are
+  never logged.
+- **Verify** (`adminMfaVerifyAction({ factorId?, code })` → `verifyAdminMfa`): Zod
+  `mfaVerifyInput` (code exactly 6 ASCII digits after trimming; factorId an optional uuid) →
+  `adminMfaRules` (IP `admin-mfa:15m:{ipKey}` 20 / 15 min → user `admin-mfa:15m:user:{userId}`
+  5 / 15 min, every attempt counts) → `rate_limited` → factor (`pickVerifyFactor`): if the caller
+  has a verified TOTP factor, only verified factors count (the client's id if it is one of them,
+  else the first verified one; a client-sent **unverified** id is ignored, M7 review finding 4);
+  without one, the client's id if it is one of the caller's own unverified TOTP factors; none →
+  `invalid_code` → `mfa.challengeAndVerify` on the cookie-writing
+  `userDb()` client. `@supabase/ssr` writes the new `aal2` session cookies on
+  `MFA_CHALLENGE_VERIFIED`. GoTrue `mfa_verification_failed` / `mfa_challenge_expired` /
+  `mfa_verification_rejected` / `mfa_factor_not_found` → `invalid_code`; 429 → `rate_limited`;
+  anything else → `unknown` + log. After success, the caller's remaining unverified TOTP factors
+  are unenrolled (best effort, logged as `[admin mfaVerify.cleanup] failed`). Verifying a factor
+  signs the user's other sessions out (GoTrue).
+- **Wrapper** `adminMfaAction` (`src/server/admin/action.ts`): admin host + verified JWT with
+  `aal1` or `aal2` + `platform_admins` row (`getSignedInAdmin`) → else `unauthorized`; Zod →
+  `invalid_input`; unexpected errors → `unknown`.
+- **Seed admin**: has no factor in a fresh DB, so the first local login goes to enrollment.
+- **First-enrollment trust window** (M7 review): until the admin has a verified factor, anyone
+  with the password can enroll their own. Enroll right after creating the admin, from a trusted
+  device. Then, and from time to time (a stolen `aal2` session could add a second factor, up to
+  `max_enrolled_factors` = 10), check in the SQL editor:
+
+  ```sql
+  select id, friendly_name, status, created_at from auth.mfa_factors
+  where user_id = (select id from auth.users where email = 'admin@example.ge');
+  -- expect exactly 1 row, status 'verified'
+  ```
+
+  Any extra row: delete it and the admin's `auth.sessions` rows (below), then change the password.
+
+- **Lost phone / reset the factor** (no self-service recovery in the pilot; one admin): in the
+  Supabase SQL editor (runs as `postgres`):
+
+  ```sql
+  delete from auth.mfa_factors
+  where user_id = (select id from auth.users where email = 'admin@example.ge');
+  ```
+
+  The admin then signs in with the password and enrolls a new authenticator. Existing `aal2`
+  sessions stay valid until they expire, so also sign the admin out everywhere if the phone was
+  stolen: `delete from auth.sessions where user_id = …;` (same SQL editor).
 
 **Invite.** `inviteOwner`: shop exists → `admin_user_by_email(email)` → `inviteDecision`:
 platform admin → `not_allowed`; owner of this shop → `already_owner`; owner of another shop →
@@ -263,8 +339,9 @@ reload; a restart just needs two more refreshes).
 
 ### Limits and security
 
-- Admin check on every page and action (host + verified JWT + `platform_admins`), then service
-  role. Admin sign-in: `adminSignInRules` IP `admin-login:15m:{ipKey}` 10 / 15 min → email
+- Admin check on every page and action (host + verified JWT with `aal2` + `platform_admins`),
+  then service role. The MFA actions accept `aal1` (`adminMfaAction`). TOTP verify:
+  `adminMfaRules` IP 20 / 15 min → user 5 / 15 min. Admin sign-in: `adminSignInRules` IP `admin-login:15m:{ipKey}` 10 / 15 min → email
   `admin-login:1h:email:{email}` 5 / h (separate from owner buckets). Set password:
   `password:set:1h:user:{userId}` 10 / h.
 - Invite links: single-use, 24 h (`otp_expiry` 86400), shown only in the action result to the
@@ -282,7 +359,8 @@ dependency added. Every tap target ≥ 44 px.
 
 | Browser path  | File                                              | Loader / action                                                                                            |
 | ------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/login`      | `src/app/admin/login/page.tsx`                    | `getPlatformAdmin()` → signed in: `redirect("/")`; `LoginForm signIn={adminSignInAction}`                  |
+| `/login`      | `src/app/admin/login/page.tsx`                    | `getAdminMfaState()`: `done` → `/`, `enroll`/`challenge` → `/mfa`; `LoginForm redirectTo="/mfa"`           |
+| `/mfa`        | `src/app/admin/mfa/page.tsx`                      | see "MFA page and job banner (Milestone 7 UI)" below                                                       |
 | (shell)       | `src/app/admin/(app)/layout.tsx`                  | `requirePlatformAdmin()`; title "Urigod admin", nav, email (lg), language, sign out (`adminSignOutAction`) |
 | `/`           | `src/app/admin/(app)/page.tsx`                    | `listShops()` → `ShopsOverview`; "+ New shop"                                                              |
 | `/shops/new`  | `src/app/admin/(app)/shops/new/page.tsx`          | `slugSiteUrlPattern()` → `CreateShopForm`                                                                  |
@@ -338,6 +416,43 @@ field and the "slug address" link on the detail page.
   ownership TXT records).
 - `useAction` handles pending state, `unauthorized` → `/login`, thrown action → `network`;
   Server Actions revalidate `/admin` so the page re-renders in the same round trip.
+
+### MFA page and job banner (Milestone 7 UI)
+
+**`/mfa`** (`src/app/admin/mfa/page.tsx`, outside `(app)` like `/login`, `AuthScreen` frame):
+`getAdminMfaState()` → `"done"` → `redirect("/")`, `null` → `redirect("/login")`, else renders
+`MfaForm initialMode={state}` (`src/components/admin/MfaForm.tsx`) + a sign-out button
+(`adminSignOutAction`). Title/subtitle: `admin.mfa.enrollTitle/enrollSubtitle` or
+`challengeTitle/challengeSubtitle`.
+
+- **Enroll**: intro (`enrollIntro`: needs Google / Microsoft Authenticator or similar) → "Start"
+  (`adminMfaEnrollAction`, spinner `starting`) → step 1: QR `<img src={qrCode}>` (SVG data URL
+  from the server, 192 px, no QR library) + the secret in monospace, grouped by 4 (`ABCD EFGH …`,
+  `select-all`) with `CopyButton` (copies the raw secret) → step 2: code form with
+  `factorId`. `already_enrolled` → info alert + switch to the challenge + `router.refresh()`
+  (server title follows).
+- **Challenge**: just the code form (`adminMfaVerifyAction({ code })`).
+- **Code form**: `inputMode="numeric"`, `autocomplete="one-time-code"`, digits only, max 6,
+  autofocus, large monospace. Fewer than 6 digits → `admin.mfa.codeInvalid` (no request).
+  `invalid_code` → alert + field cleared and refocused; `rate_limited`, `invalid_input`,
+  `unknown`, `network` → `admin.errors.*`; `unauthorized` → `/login` (`useAction`). Success →
+  `router.replace("/")` + `refresh()`.
+- Messages: `admin.mfa.*` (metaTitle, enrollTitle, enrollSubtitle, enrollIntro, start, starting,
+  step1, qrAlt, secretLabel, copySecret, step2, challengeTitle, challengeSubtitle, code,
+  codeInvalid, verify, verifying, signOut), `admin.errors.invalid_code`,
+  `admin.errors.already_enrolled`.
+
+**Stale reminder job banner** (`StaleJobBanner` in `src/app/admin/(app)/layout.tsx`, under the
+header on every admin page): `getJobHealth(new Date())`; `stale` → red `role="alert"` strip
+`admin.heartbeat.stale` with `{last}` = `lastOkAt` as "7 Dec, 21:40" in `Asia/Tbilisi`, or
+`admin.heartbeat.never`. If `getJobHealth` throws: `console.error("[admin heartbeat banner] …")`
+and no banner (the admin must still render).
+
+Verified 2026-12-07 (360×740, ka + en, local Supabase): `/login` → `/mfa` enroll; QR + grouped
+secret; wrong code → `invalid_code`; a code computed from the secret (RFC 6238) → overview; sign
+out → sign in → challenge; "12" → `codeInvalid`; right code → `/`; `/mfa` at aal2 → `/`; aal1
+`/login` → `/mfa`. Banner: `last_ok_at` set back 2 h → banner (21:40 Tbilisi), restored → gone.
+The test factor was deleted afterwards (the seed admin enrolls again on first sign-in).
 
 ### Owner side (dashboard host)
 
@@ -417,7 +532,9 @@ order and 404s), `src/server/domains/local.test.ts`, `src/server/domains/status.
 `src/server/admin/schemas.test.ts`, `src/server/dashboard/site-url.test.ts` (verified rule,
 `dashboardAppUrl`), `src/server/dashboard/schemas.test.ts` (`setPasswordInput` incl. Georgian
 3-byte chars, `confirmLinkQuery`), `src/server/env.test.ts` (Vercel vars never fail),
-`src/server/rate-limit-rules.test.ts`. M6 review: `src/server/admin/invite-decision.test.ts`
+`src/server/rate-limit-rules.test.ts` (incl. `adminMfaRules`). Milestone 7:
+`src/server/admin/mfa-logic.test.ts` (state per `aal`, factor pick incl. foreign / phone factor
+ids and the unverified-id rule of review finding 4, QR re-encoding, 6-digit code). M6 review: `src/server/admin/invite-decision.test.ts`
 (admin refused first, already / other-shop owner, existing account with / without password),
 `src/server/dashboard/link-session.test.ts` (`amr` methods, 15-minute window, clock skew,
 garbage), `src/server/domains/refresh-stale.test.ts` (staleness cutoff, limit, status change +
@@ -456,12 +573,24 @@ shopless account with a password → `link: null`; DB insert of an admin members
 with `checked_at` set back to January → cron route POST → 200, `checked_at` bumped, still
 verified.
 
+MFA check 2026-12-07 (supabase-js 2.120.0 against local GoTrue, temporary user created with the
+service role and deleted afterwards; the seed admin's existing factor was not touched): password
+sign-in → `aal1`; enroll → QR `data:image/svg+xml;utf-8,<?xml …`; second enroll with a leftover
+unverified factor of the same name → `mfa_factor_name_conflict`; unenroll of the unverified
+factor at `aal1` → ok; wrong code → `mfa_verification_failed` (422); right code → claim
+`aal2`; new password sign-in → `aal1` with 1 verified TOTP factor; enroll at `aal1` with a
+verified factor → `insufficient_aal` (our code answers `already_enrolled` before that);
+unenroll verified at `aal2` → ok. The UI flow (`/mfa` page) is the UI agent's part.
+
 ## Known gaps / follow-ups
 
-- No audit log of admin actions. No admin MFA yet (Milestone 7; use a long, unique admin
-  password).
-- One shop per owner (v1). Owners can't change their password from the dashboard (only within
-  15 minutes of opening a link); they ask the admin for a reset link.
+- No audit log of admin actions.
+- Admin MFA: no recovery codes and no self-service factor reset (SQL above). No "remember this
+  device"; every new session needs a code.
+- The `/login` page redirects only `aal2` admins to `/`; an `aal1` admin sees the form again
+  (signing in again works; the UI can use `getAdminMfaState()` to send them to `/mfa`).
+- One shop per owner (v1). Owners who forgot their password ask the admin for a reset link;
+  signed-in owners can change it on `/settings` (Milestone 7, docs/features/shop-dashboard.md).
 - A broken domain is noticed within about 24 h by the background re-check (3 per 5-minute tick).
 - Vercel endpoints are implemented from the documented API without a live test; test with a real
   token on a staging project before production (`VERCEL_TOKEN`, `VERCEL_PROJECT_ID`).
